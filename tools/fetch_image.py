@@ -261,13 +261,15 @@ def _validate_https(url, allowed_hosts):
 
 
 class _Registry:
-    def __init__(self, repository: str, limits: Limits, http_open=None, source: Source = DOCKER_HUB):
+    def __init__(self, repository: str, limits: Limits, http_open=None, source: Source = DOCKER_HUB,
+                 deadline: float | None = None):
         self.source = source
         self.repository = repository
         self.limits = limits
         self.http_open = http_open or urllib.request.build_opener(_NoRedirect()).open
         self.token = None
-        self.deadline = time.monotonic() + limits.max_seconds
+        # One overall deadline is shared by every source tried for the same download.
+        self.deadline = deadline if deadline is not None else time.monotonic() + limits.max_seconds
 
     def check_deadline(self):
         if time.monotonic() > self.deadline:
@@ -524,10 +526,13 @@ def fetch_image(cache, output_archive, repository, manifest_digest, expected_ima
     if not sources or not all(isinstance(source, Source) for source in sources):
         raise FetchError("invalid_sources")
     failures = []
+    budget = limits.max_seconds if isinstance(limits, Limits) else Limits().max_seconds
+    deadline = time.monotonic() + budget if isinstance(budget, (int, float)) and budget > 0 else None
     for source in sources:
         try:
             receipt = _fetch_from(source, cache, output_archive, repository, manifest_digest,
-                                  expected_image_id, architecture, http_open=http_open, limits=limits)
+                                  expected_image_id, architecture, http_open=http_open, limits=limits,
+                                  deadline=deadline)
         except FetchError as error:
             if error.code in FATAL_CODES:
                 raise
@@ -540,7 +545,7 @@ def fetch_image(cache, output_archive, repository, manifest_digest, expected_ima
 
 
 def _fetch_from(source, cache, output_archive, repository, manifest_digest, expected_image_id,
-                architecture="amd64", *, http_open=None, limits=None) -> dict:
+                architecture="amd64", *, http_open=None, limits=None, deadline=None) -> dict:
     repository = _repository(repository)
     manifest_digest, expected_image_id = _digest(manifest_digest), _digest(expected_image_id)
     architecture = _architecture(architecture)
@@ -555,7 +560,7 @@ def _fetch_from(source, cache, output_archive, repository, manifest_digest, expe
         _directory(output.parent, create=True)
         if os.path.lexists(output):
             raise FetchError("output_already_exists")
-        registry = _Registry(repository, limits, http_open, source)
+        registry = _Registry(repository, limits, http_open, source, deadline)
         storage = _Cache(cache_path, registry)
         manifest, resolved, total = _resolve(storage, manifest_digest, architecture)
         config = _descriptor(manifest.get("config"), CONFIG_TYPES, limits.max_json_bytes)

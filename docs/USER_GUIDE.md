@@ -109,7 +109,7 @@ sudo -u CloudSaver python3 /var/apps/CloudSaver/target/tools/snapshot_state.py -
    sudo python3 migrate_legacy_layout.py --apply
    ```
 
-   工具会通过应用中心停止 CloudSaver，把数据目录中 root 所有的条目交给 CloudSaver 账户（文件内容不变），并停用旧版本的启动脚本。回滚所需的原始脚本、权限和条目清单保存在 `var/private/legacy-migration/`。
+   工具会通过应用中心停止 CloudSaver，把数据目录中 root 所有的条目交给 CloudSaver 账户（文件内容不变），并停用旧版本的启动脚本。回滚所需的原始脚本、权限和条目清单保存在数据目录旁、仅 root 可访问的 `CloudSaver-legacy-migration/`。
 3. 在应用中心手动安装 1.0.4 或更高版本的 FPK，按提示完成升级。频道、账号、插件、密钥和运行模式全部保留。
 
 升级完成前如需退回 1.0.3，执行 `sudo python3 migrate_legacy_layout.py --rollback`，再在应用中心启动。升级完成后不再支持退回 root 布局，请改用升级检查点或独立备份恢复。

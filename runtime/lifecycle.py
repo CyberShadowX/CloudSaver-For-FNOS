@@ -23,7 +23,10 @@ VENDOR_FLAGS = ("AIOHTTP_NO_EXTENSIONS", "YARL_NO_EXTENSIONS", "MULTIDICT_NO_EXT
                 "PROPCACHE_NO_EXTENSIONS", "FROZENLIST_NO_EXTENSIONS")
 MESSAGES = {
     "application_user_required": "CloudSaver 必须由应用中心以应用专用用户运行，请在应用中心中启动或停止。",
-    "application_port_in_use": "启动失败：端口 8008 或 18009 已被占用。请停止占用端口的程序后重试。",
+    "application_port_in_use": "启动失败：CloudSaver 的网页端口或其内部后端端口已被占用。请停止占用端口的程序后重试。",
+    "invalid_service_port": "应用中心提供的服务端口无效，请重新安装 CloudSaver。",
+    "clean_shutdown_not_confirmed": "上次停止未完成清理，无法确认数据已安全保存。详细原因见应用数据目录 private/lifecycle.log。",
+    "shutdown_receipt_missing": "上次停止未完成清理，无法确认数据已安全保存。详细原因见应用数据目录 private/lifecycle.log。",
     "legacy_root_layout": "检测到 1.0.3 及更早版本留下的 root 目录。请先按 GitHub 项目说明执行一次迁移命令，再重新升级或启动。",
     "service_start_failed_check_private_log": "CloudSaver 服务未能启动。详细原因见应用数据目录 private/lifecycle.log 和 logs/service.log。",
     "service_start_timed_out": "CloudSaver 服务在 120 秒内未就绪，已停止。请稍后在应用中心重试。",
@@ -43,6 +46,9 @@ def python_environment(base: Path) -> dict:
 def user_message(code: str) -> str:
     if code in MESSAGES:
         return MESSAGES[code]
+    if "digest" in code or "mismatch" in code or code.startswith("runtime_"):
+        return ("下载的 CloudSaver 官方程序未通过摘要校验，已拒绝使用。请稍后在应用中心重试；"
+                "多次失败请到 GitHub 项目反馈。")
     if code.startswith(DOWNLOAD_PREFIXES):
         return ("首次安装需要联网下载 CloudSaver 官方程序（约 70 MB），但 Docker Hub 和备用镜像都无法访问。"
                 "请检查 NAS 网络后，在应用中心重新启动 CloudSaver。")
@@ -266,20 +272,25 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--base", type=Path, default=os.environ.get("TRIM_APPDEST"))
     parser.add_argument("--var", type=Path, default=os.environ.get("TRIM_PKGVAR"))
     parser.add_argument("--user", default=os.environ.get("TRIM_USERNAME", "CloudSaver"))
-    parser.add_argument("--port", type=int, default=int(os.environ.get("TRIM_SERVICE_PORT") or 8008))
+    parser.add_argument("--port", type=int)
     parser.add_argument("--backend-port", type=int)
     args = parser.parse_args(argv)
     try:
-        import pwd
         if sys.version_info < (3, 11):
             raise RuntimeError("python_too_old")
         if args.base is None or args.var is None or not args.user:
             raise RuntimeError("invalid_lifecycle_context")
+        if args.port is None:
+            value = os.environ.get("TRIM_SERVICE_PORT") or "8008"
+            if not value.isdecimal():
+                raise RuntimeError("invalid_service_port")
+            args.port = int(value)
         if args.backend_port is None:
             # The web port is App Center's service_port; the loopback backend sits 10001 above it.
             args.backend_port = args.port + 10001
         if not (1024 <= args.port <= 55000):
             raise RuntimeError("invalid_service_port")
+        import pwd
         account = pwd.getpwuid(os.geteuid())
         if os.geteuid() == 0 or account.pw_name != args.user:
             raise RuntimeError("application_user_required")

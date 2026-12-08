@@ -204,8 +204,10 @@ class InstallationTests(unittest.TestCase):
     def test_failures_are_reported_to_app_center_without_paths(self):
         log = self.root / "app-center.log"
         with mock.patch.dict(os.environ, {"TRIM_TEMP_LOGFILE": str(log)}):
-            for code, expected in (("application_port_in_use", "8008"), ("http_request_failed", "镜像"),
+            for code, expected in (("application_port_in_use", "端口"), ("http_request_failed", "镜像"),
                                    ("all_registry_sources_failed", "Docker Hub"),
+                                   ("download_digest_mismatch", "摘要校验"),
+                                   ("clean_shutdown_not_confirmed", "上次停止"),
                                    ("legacy_root_layout", "迁移"), ("SomethingElse", "SomethingElse")):
                 lifecycle.report_failure(code)
                 text = log.read_text(encoding="utf-8")
@@ -213,6 +215,13 @@ class InstallationTests(unittest.TestCase):
                 self.assertNotIn(str(self.root), text)
         with mock.patch.dict(os.environ, {}, clear=True):
             lifecycle.report_failure("application_port_in_use")  # no log target: silently ignored
+
+    def test_invalid_service_port_is_reported_not_raised(self):
+        log = self.root / "app-center.log"
+        with mock.patch.dict(os.environ, {"TRIM_TEMP_LOGFILE": str(log), "TRIM_SERVICE_PORT": "80x"}):
+            self.assertEqual(lifecycle.main(["start", "--base", str(self.root), "--var", str(self.root),
+                                             "--user", "CloudSaver"]), 1)
+        self.assertIn("端口", log.read_text(encoding="utf-8"))
 
     def test_migration_names_must_stay_inside_the_data_directory(self):
         import migrate_legacy_layout as migrate

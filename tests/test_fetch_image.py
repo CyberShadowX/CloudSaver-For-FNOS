@@ -493,6 +493,15 @@ class FetchImageTests(unittest.TestCase):
         self.assertFalse(any(call.full_url.startswith("https://attacker.test")
                              for call in data["http"].calls))
 
+    def test_one_download_deadline_is_shared_by_all_sources(self):
+        arguments, data = self.fixture()
+        arguments["sources"] = (fetch.DOCKER_HUB, fetch.Source("mirror", "mirror.example"))
+        self.mirror_routes(data, "mirror.example")
+        # Start at 0, the deadline (1s) is already exceeded when either source makes its first request.
+        with mock.patch.object(fetch.time, "monotonic", side_effect=[0] + [5] * 50):
+            self.assert_error("all_registry_sources_failed", arguments, limits=fetch.Limits(max_seconds=1))
+        self.assertFalse(data["http"].calls)
+
     def test_default_sources_are_docker_hub_first_then_fixed_mirrors(self):
         self.assertEqual([source.host for source in fetch.REGISTRY_SOURCES],
                          ["registry-1.docker.io", "docker.1ms.run", "docker.1panel.live"])
