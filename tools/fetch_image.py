@@ -1,5 +1,8 @@
 """Fetch a digest-pinned official Docker Hub image without a Docker daemon.
 
+Docker Hub is tried first, then fixed public mirrors for networks where it is
+unreachable. Every manifest, config and layer is verified against the pinned
+digests, so a mirror can only make a download fail, never change its content.
 Anonymous registry credentials remain in memory. Only verified content-addressed
 blobs and a newly created Docker-save-layout archive are written to disk. The
 archive retains compressed layer bytes for extract_runtime's diff_id checks.
@@ -34,6 +37,39 @@ CDN_HOSTS = frozenset((
     "production.cloudfront.docker.com", "production.cloudflare.docker.com",
     "docker-images-prod.6aa30f8b08e16409b46e0173d6de2f56.r2.cloudflarestorage.com",
 ))
+# Public mirrors reject Python's default agent; use a Docker-style client string.
+USER_AGENT = "docker/27.5.1 go/go1.22.10 os/linux arch/amd64 UpstreamClient(CloudSaver-fnOS)"
+
+
+@dataclass(frozen=True)
+class Source:
+    """A fixed registry endpoint. Redirects may only reach listed hosts or domain suffixes."""
+    name: str
+    host: str
+    auth_host: str | None = None
+    auth_path: str = "/token"
+    auth_service: str | None = None
+    redirect_hosts: frozenset = frozenset()
+    redirect_suffixes: tuple = ()
+
+    def redirect_allowed(self, host) -> bool:
+        return bool(host) and (host == self.host or host in self.redirect_hosts
+                               or any(host.endswith(suffix) for suffix in self.redirect_suffixes))
+
+
+DOCKER_HUB = Source("docker-hub", REGISTRY_HOST, AUTH_HOST, "/token", "registry.docker.io", CDN_HOSTS)
+MIRRORS = (
+    Source("1ms", "docker.1ms.run", "docker.1ms.run", "/openapi/v1/auth/token", "docker.1ms.run",
+           redirect_suffixes=(".1ms.run",)),
+    Source("1panel", "docker.1panel.live", redirect_suffixes=(".1panel.live",)),
+)
+REGISTRY_SOURCES = (DOCKER_HUB, *MIRRORS)
+# Errors about the request itself; another source cannot fix them.
+FATAL_CODES = frozenset((
+    "output_already_exists", "invalid_limits", "invalid_repository", "invalid_digest",
+    "unsupported_architecture", "parent_traversal_rejected", "symlink_or_reparse_point_rejected",
+    "directory_required", "directory_unavailable",
+))
 MANIFEST_TYPES = frozenset((
     "application/vnd.docker.distribution.manifest.v2+json",
     "application/vnd.oci.image.manifest.v1+json",
@@ -62,7 +98,7 @@ class Limits:
     max_layer_bytes: int = 512 * 1024 ** 2
     max_json_bytes: int = 2 * 1024 ** 2
     max_layers: int = 256
-    timeout: float = 30.0
+    timeout: float = 20.0
     max_seconds: float = 1800.0
 
 
@@ -225,7 +261,8 @@ def _validate_https(url, allowed_hosts):
 
 
 class _Registry:
-    def __init__(self, repository: str, limits: Limits, http_open=None):
+    def __init__(self, repository: str, limits: Limits, http_open=None, source: Source = DOCKER_HUB):
+        self.source = source
         self.repository = repository
         self.limits = limits
         self.http_open = http_open or urllib.request.build_opener(_NoRedirect()).open
@@ -238,6 +275,7 @@ class _Registry:
 
     def _open(self, url: str, headers: dict):
         self.check_deadline()
+        headers = {**headers, "User-Agent": USER_AGENT}
         try:
             response = self.http_open(urllib.request.Request(url, headers=headers),
                                       timeout=self.limits.timeout)
@@ -291,10 +329,13 @@ class _Registry:
         return b"".join(parts), count, "sha256:" + digest.hexdigest()
 
     def authenticate(self):
-        query = urllib.parse.urlencode({"service": "registry.docker.io",
+        source = self.source
+        if source.auth_host is None:
+            raise FetchError("authentication_failed")
+        query = urllib.parse.urlencode({"service": source.auth_service,
                                       "scope": f"repository:{self.repository}:pull"})
-        url = f"https://{AUTH_HOST}/token?{query}"
-        _validate_https(url, (AUTH_HOST,))
+        url = f"https://{source.auth_host}{source.auth_path}?{query}"
+        _validate_https(url, (source.auth_host,))
         with contextlib.closing(self._open(url, {"Accept": "application/json",
                                                 "Accept-Encoding": "identity"})) as response:
             if self._status(response) != 200:
@@ -308,13 +349,15 @@ class _Registry:
         self.token = token
 
     def open_object(self, kind: str, digest: str):
-        if self.token is None:
+        source = self.source
+        if self.token is None and source.auth_host is not None:
             self.authenticate()
-        url = f"https://{REGISTRY_HOST}/v2/{self.repository}/{kind}/{digest}"
-        _validate_https(url, (REGISTRY_HOST,))
+        url = f"https://{source.host}/v2/{self.repository}/{kind}/{digest}"
+        _validate_https(url, (source.host,))
         accept = ACCEPT_MANIFEST if kind == "manifests" else "application/octet-stream"
-        headers = {"Accept": accept, "Accept-Encoding": "identity",
-                   "Authorization": "Bearer " + self.token}
+        headers = {"Accept": accept, "Accept-Encoding": "identity"}
+        if self.token is not None:
+            headers["Authorization"] = "Bearer " + self.token
         response = self._open(url, headers)
         if self._status(response) == 401:
             response.close()
@@ -328,7 +371,8 @@ class _Registry:
             if kind != "blobs" or not location or redirects >= 3:
                 raise FetchError("redirect_rejected")
             url = urllib.parse.urljoin(url, location)
-            _validate_https(url, CDN_HOSTS | {REGISTRY_HOST})
+            target = urllib.parse.urlsplit(url).hostname
+            _validate_https(url, (target,) if source.redirect_allowed(target) else ())
             # No Authorization, Cookie, Referer or challenge-derived headers go to a CDN.
             response = self._open(url, {"Accept": "application/octet-stream",
                                         "Accept-Encoding": "identity"})
@@ -471,8 +515,32 @@ def _write_archive(cache: _Cache, output: Path, repository: str, config: dict, l
 
 
 def fetch_image(cache, output_archive, repository, manifest_digest, expected_image_id,
+                architecture="amd64", *, http_open=None, limits=None, sources=REGISTRY_SOURCES) -> dict:
+    """Try each fixed source in order and return a non-sensitive receipt.
+
+    http_open is a non-redirecting test hook. The blob cache is content-addressed and
+    shared, so layers already verified from one source are not downloaded again.
+    """
+    if not sources or not all(isinstance(source, Source) for source in sources):
+        raise FetchError("invalid_sources")
+    failures = []
+    for source in sources:
+        try:
+            receipt = _fetch_from(source, cache, output_archive, repository, manifest_digest,
+                                  expected_image_id, architecture, http_open=http_open, limits=limits)
+        except FetchError as error:
+            if error.code in FATAL_CODES:
+                raise
+            failures.append({"source": source.name, "error": error.code})
+            continue
+        return {**receipt, "source": source.name, "failed_sources": failures}
+    if len(failures) == 1:
+        raise FetchError(failures[0]["error"])
+    raise FetchError("all_registry_sources_failed")
+
+
+def _fetch_from(source, cache, output_archive, repository, manifest_digest, expected_image_id,
                 architecture="amd64", *, http_open=None, limits=None) -> dict:
-    """Return a non-sensitive receipt; http_open is a non-redirecting test hook."""
     repository = _repository(repository)
     manifest_digest, expected_image_id = _digest(manifest_digest), _digest(expected_image_id)
     architecture = _architecture(architecture)
@@ -487,7 +555,7 @@ def fetch_image(cache, output_archive, repository, manifest_digest, expected_ima
         _directory(output.parent, create=True)
         if os.path.lexists(output):
             raise FetchError("output_already_exists")
-        registry = _Registry(repository, limits, http_open)
+        registry = _Registry(repository, limits, http_open, source)
         storage = _Cache(cache_path, registry)
         manifest, resolved, total = _resolve(storage, manifest_digest, architecture)
         config = _descriptor(manifest.get("config"), CONFIG_TYPES, limits.max_json_bytes)

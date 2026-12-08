@@ -1,5 +1,26 @@
 # Third-party notices
 
+## Bundled Python dependencies
+
+Since 1.0.4 the FPK contains the pure-Python (`py3-none-any`) wheels below, unpacked
+without modification into `vendor/python/`. They are pinned with full SHA-256 values in
+[`vendor/python-wheels.json`](vendor/python-wheels.json) and run with their optional C
+extensions disabled. Each package's own license text (and NOTICE file where present) is
+shipped in `vendor/python/<package>.dist-info/`.
+
+| Package | Version | License | Wheel SHA-256 |
+| --- | --- | --- | --- |
+| [aiohappyeyeballs](https://github.com/aio-libs/aiohappyeyeballs) | 2.7.1 | PSF-2.0 | `9243213661e29250…` |
+| [aiohttp](https://github.com/aio-libs/aiohttp) | 3.14.5 | Apache-2.0 AND MIT | `efc21a4548928283…` |
+| [aiosignal](https://github.com/aio-libs/aiosignal) | 1.4.0 | Apache-2.0 | `053243f8b92b9905…` |
+| [attrs](https://github.com/python-attrs/attrs) | 26.1.0 | MIT | `c647aa4a12dfbad9…` |
+| [frozenlist](https://github.com/aio-libs/frozenlist) | 1.8.0 | Apache-2.0 | `0c18a16eab41e82c…` |
+| [idna](https://github.com/kjd/idna) | 3.21 | BSD-3-Clause | `387ab0bbea1ee7a1…` |
+| [multidict](https://github.com/aio-libs/multidict) | 7.2.1 | Apache-2.0 | `08ea94663d9e7c25…` |
+| [propcache](https://github.com/aio-libs/propcache) | 0.5.4 | Apache-2.0 | `62c60aec739ed001…` |
+| [typing_extensions](https://github.com/python/typing_extensions) | 4.16.0 | PSF-2.0 | `481caa481374e813…` |
+| [yarl](https://github.com/aio-libs/yarl) | 1.25.1 | Apache-2.0 | `681c758b0490f9e9…` |
+
 ## Official CloudSaver logo
 
 The blue CS cloud logo belongs to the upstream CloudSaver project:

@@ -1,4 +1,4 @@
-"""Append a verified, private configuration checkpoint after the service stops."""
+"""Append a verified, private configuration checkpoint after the service stops (package user)."""
 from __future__ import annotations
 
 import argparse
@@ -17,11 +17,11 @@ from setup_runtime import read_options
 
 
 def snapshot_locked(var: Path) -> dict:
-    if os.geteuid() != 0:
-        raise RuntimeError("administrator_required")
+    if os.geteuid() == 0:
+        raise RuntimeError("application_user_required")
     var = var.resolve(strict=True)
     private = var / "private"
-    if private.is_symlink() or private.stat().st_uid != 0:
+    if private.is_symlink() or private.stat().st_uid != os.geteuid():
         raise RuntimeError("unsafe_private_directory")
     record = private / "service.json"
     if record.is_symlink():

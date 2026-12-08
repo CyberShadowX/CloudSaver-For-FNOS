@@ -115,7 +115,8 @@ class FetchImageTests(unittest.TestCase):
         http.add(prefix + "blobs/" + digest(config_raw), config_raw)
         http.add(prefix + "blobs/" + digest(layer_raw), layer_raw)
         return {"repository": REPOSITORY, "manifest_digest": root_id,
-                "expected_image_id": digest(config_raw), "http_open": http}, {
+                "expected_image_id": digest(config_raw), "http_open": http,
+                "sources": (fetch.DOCKER_HUB,)}, {
             "http": http, "auth_url": auth_url, "prefix": prefix, "root_raw": root_raw,
             "manifest_raw": manifest_raw, "manifest_id": manifest_id, "layer_raw": layer_raw,
             "config_raw": config_raw, "index": index_value}
@@ -427,6 +428,75 @@ class FetchImageTests(unittest.TestCase):
                 arguments, data = self.fixture()
                 data["http"].add(data["auth_url"], encoded({"token": TOKEN}), headers=headers)
                 self.assert_error(expected, arguments)
+
+    def mirror_routes(self, data, host, *, raw_override=None):
+        prefix = f"https://{host}/v2/{REPOSITORY}/"
+        http = data["http"]
+        http.add(prefix + "manifests/" + digest(data["root_raw"]), data["root_raw"])
+        http.add(prefix + "manifests/" + data["manifest_id"], data["manifest_raw"])
+        http.add(prefix + "blobs/" + digest(data["config_raw"]), data["config_raw"])
+        http.add(prefix + "blobs/" + digest(data["layer_raw"]), raw_override or data["layer_raw"])
+        return prefix
+
+    def test_unreachable_docker_hub_falls_back_to_anonymous_mirror_with_same_digests(self):
+        arguments, data = self.fixture()
+        def network_error():
+            raise urllib.error.URLError("timed out")
+        data["http"].routes[data["auth_url"]] = network_error
+        mirror = fetch.Source("mirror", "mirror.example")
+        prefix = self.mirror_routes(data, "mirror.example")
+        arguments["sources"] = (fetch.DOCKER_HUB, mirror)
+        receipt = self.run_fetch(arguments)
+        self.assertEqual(receipt["source"], "mirror")
+        self.assertEqual(receipt["failed_sources"], [{"source": "docker-hub", "error": "http_request_failed"}])
+        self.assertEqual(receipt["image_id"], arguments["expected_image_id"])
+        mirror_calls = [call for call in data["http"].calls if call.full_url.startswith(prefix)]
+        self.assertTrue(mirror_calls)
+        for call in mirror_calls:
+            self.assertIsNone(call.get_header("Authorization"))
+            self.assertIn("UpstreamClient(CloudSaver-fnOS)", call.get_header("User-agent"))
+
+    def test_tampered_mirror_layer_is_rejected_and_next_source_is_used(self):
+        arguments, data = self.fixture()
+        data["http"].routes[data["auth_url"]] = lambda: Response(b"", 503)
+        bad, good = fetch.Source("bad", "bad.example"), fetch.Source("good", "good.example")
+        self.mirror_routes(data, "bad.example", raw_override=b"x" * len(data["layer_raw"]))
+        self.mirror_routes(data, "good.example")
+        arguments["sources"] = (fetch.DOCKER_HUB, bad, good)
+        receipt = self.run_fetch(arguments)
+        self.assertEqual(receipt["source"], "good")
+        self.assertEqual([item["source"] for item in receipt["failed_sources"]], ["docker-hub", "bad"])
+        self.assertEqual(receipt["failed_sources"][1]["error"], "download_digest_mismatch")
+        self.assertFalse(list(self.cache.glob(".fetch-*.part")))
+
+    def test_all_sources_failing_reports_one_code_without_partial_archive(self):
+        arguments, data = self.fixture()
+        data["http"].routes[data["auth_url"]] = lambda: Response(b"", 503)
+        arguments["sources"] = (fetch.DOCKER_HUB, fetch.Source("down", "down.example"))
+        data["http"].add(f"https://down.example/v2/{REPOSITORY}/manifests/" + digest(data["root_raw"]),
+                         b"", status=404)
+        self.assert_error("all_registry_sources_failed", arguments)
+
+    def test_mirror_redirects_are_limited_to_its_own_domain(self):
+        mirror = fetch.Source("m", "mirror.example", redirect_suffixes=(".mirror.example",))
+        self.assertTrue(mirror.redirect_allowed("cdn.mirror.example"))
+        self.assertFalse(mirror.redirect_allowed("mirror.example.attacker.test"))
+        self.assertFalse(mirror.redirect_allowed("evilmirror.example"))
+        self.assertFalse(mirror.redirect_allowed(None))
+        arguments, data = self.fixture()
+        data["http"].routes[data["auth_url"]] = lambda: Response(b"", 503)
+        prefix = self.mirror_routes(data, "mirror.example")
+        data["http"].add(prefix + "blobs/" + digest(data["layer_raw"]), b"", status=307,
+                         headers={"Location": "https://attacker.test/layer"})
+        arguments["sources"] = (fetch.DOCKER_HUB, mirror)
+        self.assert_error("all_registry_sources_failed", arguments)
+        self.assertFalse(any(call.full_url.startswith("https://attacker.test")
+                             for call in data["http"].calls))
+
+    def test_default_sources_are_docker_hub_first_then_fixed_mirrors(self):
+        self.assertEqual([source.host for source in fetch.REGISTRY_SOURCES],
+                         ["registry-1.docker.io", "docker.1ms.run", "docker.1panel.live"])
+        self.assertEqual(fetch.REGISTRY_SOURCES[0].redirect_hosts, fetch.CDN_HOSTS)
 
     def test_download_deadline_and_invalid_limits_are_enforced(self):
         arguments, _ = self.fixture()

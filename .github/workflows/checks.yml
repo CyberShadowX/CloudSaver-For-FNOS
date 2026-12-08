@@ -28,9 +28,15 @@ jobs:
         uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
         with:
           node-version: '22'
-      - name: 安装测试依赖
-        run: python -m pip install -r requirements-test.txt
+      - name: 安装测试依赖（与安装包相同的纯 Python 版本）
+        run: python -m pip install --require-hashes --only-binary=:all: -r requirements-test.txt
       - name: 运行测试
+        env:
+          AIOHTTP_NO_EXTENSIONS: '1'
+          YARL_NO_EXTENSIONS: '1'
+          MULTIDICT_NO_EXTENSIONS: '1'
+          PROPCACHE_NO_EXTENSIONS: '1'
+          FROZENLIST_NO_EXTENSIONS: '1'
         run: python -W error::ResourceWarning -m unittest discover -s tests -q
       - name: 检查语法
         run: python -m compileall -q runtime tools

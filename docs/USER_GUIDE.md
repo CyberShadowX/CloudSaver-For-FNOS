@@ -1,17 +1,17 @@
 # CloudSaver 使用与迁移指南
 
-本文随 CloudSaver `1.0.3` 封装提供，固定上游版本为 `0.9.3`，目标为 fnOS `1.2.1010+`、x86_64（amd64；FPK 平台标识为 `x86`）。仅 GitHub 项目名为 CloudSaver For FNOS，应用各处均显示 CloudSaver。
+本文随 CloudSaver `1.0.4` 封装提供，固定上游版本为 `0.9.3`，目标为 fnOS `1.2.1202+`、x86_64（amd64；FPK 平台标识为 `x86`）。仅 GitHub 项目名为 CloudSaver For FNOS，应用各处均显示 CloudSaver。
 
 本文说明安装、迁移和恢复流程；具体实测系统、通过项目与未验证项请查看对应版本的发行说明。
 
 ## 首次安装
 
-1. 核对 FPK 的 SHA-256 与对应版本的 `SHA256SUMS.txt`。
-2. 确认 `8008` 和 `18009` 端口未被其他服务占用，并确保安装期间可访问官方 Docker Hub。缺少 `python3-aiohttp` 时还需要访问设备已配置的软件源。
-3. 在飞牛应用中心手动上传 FPK，等待固定版本程序完成下载、摘要校验与初始化。
+1. 应用中心上架后，直接在飞牛应用中心搜索 CloudSaver 安装；手动安装时先核对 FPK 的 SHA-256 与对应版本的 `SHA256SUMS.txt`。
+2. 确认 `8008` 和 `18009` 端口未被其他服务占用，安装期间 NAS 需要能联网。
+3. 安装时会下载固定版本的官方程序（约 70 MB），通常 1–5 分钟。优先使用官方 Docker Hub，无法访问时依次改用国内镜像 `docker.1ms.run`、`docker.1panel.live`；无论来源，清单、配置和每一层内容都按固定摘要校验。
 4. 从飞牛桌面的 CloudSaver 官方蓝色 CS 图标进入网页；首次使用按上游界面完成注册和设置。
 
-首次安装会在设备上获取官方程序，公共 FPK 本身不包含上游较新版本程序，也不包含个人账号、频道或网盘配置。全新设备的 JWT 密钥随机生成；导入已有配置时保留原配置中的必要密钥。
+FPK 已用飞牛开发者证书签名，内含封装代码和固定版本的纯 Python 运行依赖（aiohttp 等，见 `THIRD_PARTY_NOTICES.md`），不包含上游程序，也不包含个人账号、频道或网盘配置。安装、启动失败时，应用中心会显示具体原因。全新设备的 JWT 密钥随机生成；导入已有配置时保留原配置中的必要密钥。
 
 默认网页入口为 HTTP `8008`，内部后端只监听 `127.0.0.1:18009`。日常从飞牛桌面进入网页，在应用中心执行启动、停止和升级；需要远程 HTTPS 时使用自己管理的安全入口。
 
@@ -22,14 +22,14 @@
 | 位置 | 用途与处理方式 |
 | --- | --- |
 | `target/` | 本封装的程序与随包指南 |
-| `var/runtime/` | 设备从官方来源获取的 CloudSaver 程序、Node、依赖与静态网页；程序文件由 root 所有，应用账户只读 |
+| `var/runtime/` | 设备从官方来源获取的 CloudSaver 程序、Node、依赖与静态网页；每次启动前按清单校验 |
 | `var/data/` | 数据库与应用持久化数据，迁移和恢复的重点 |
 | `var/config/` | 运行配置、JWT 等；迁移时与数据库一起保留 |
-| `var/runtime-options.json` | root 管理的运行模式；迁移沿用原部署模式，恢复时与数据一起恢复 |
-| `var/private/` | root 管理的下载与备份状态；其中的备份可能包含个人资料 |
+| `var/runtime-options.json` | 运行模式；迁移沿用原部署模式，恢复时与数据一起恢复 |
+| `var/private/` | 下载缓存、生命周期记录与升级前配置检查点；其中的备份可能包含个人资料 |
 | `var/logs/`、`var/cache/` 等 | 独立运行目录，日志按私密资料管理 |
 
-CloudSaver 主程序使用独立低权限应用账户。数据和配置目录由该账户读写；安装器负责初始化权限。不要把生产 `data`、`config`、日志或备份复制进源码、FPK 暂存树或公开附件。
+从 1.0.4 起，安装、升级、启停钩子和服务全部以飞牛为本应用创建的专用账户运行（`run-as=package`），不使用 root。`var/` 下的全部内容归该账户所有；数据、配置、日志和私有目录为 `0700`，私密文件为 `0600`。不要把生产 `data`、`config`、日志或备份复制进源码、FPK 暂存树或公开附件。
 
 ## 从 Docker 迁移
 
@@ -47,7 +47,7 @@ CloudSaver 主程序使用独立低权限应用账户。数据和配置目录由
 
 默认安装需要 `8008` 空闲。旧容器占用该端口时，先完成备份和独立临时端口验证，再安排切换窗口停止旧容器；此时仍保留旧部署。并行验证必须使用独立数据副本，避免两套服务同时写入同一数据库。
 
-导入后的数据目录应归本机 CloudSaver 应用账户所有，保持配置和数据库的必要读写权限；目录使用 `0700`、私密配置文件使用 `0600`。保留 `var/runtime/` 程序文件的 root 所有权和只读访问方式，不从带有个人数据的运行目录反向生成安装包。
+导入后的数据目录应归本机 CloudSaver 应用账户所有，保持配置和数据库的必要读写权限；目录使用 `0700`、私密配置文件使用 `0600`。不从带有个人数据的运行目录反向生成安装包。
 
 ### 3. 核对所有配置
 
@@ -91,11 +91,28 @@ python3 tools/config_integrity.py compare '/path/to/offline-backup/config' '/pat
 
 封装版本与上游版本分别管理。通过新版 FPK 更新封装；上游固定版本与摘要见随包 `upstream.json`，不会因为官方 `latest` 标签变化而自动更换。未来版本需要重新验证运行兼容性、数据格式、搜索功能和回退路径。
 
-升级前由生命周期停止服务并保存配置快照。也可以在应用中心停止成功后，由管理员使用随包工具生成受限状态快照：
+升级时由生命周期停止服务，并在新程序接手前把 `data`、`config` 和运行模式保存为 `var/private/upgrade-backups/` 下的检查点。也可以在应用中心停止成功后，以应用账户手动生成：
 
 ```bash
-sudo python3 /var/apps/CloudSaver/target/tools/snapshot_state.py --var /var/apps/CloudSaver/var
+sudo -u CloudSaver python3 /var/apps/CloudSaver/target/tools/snapshot_state.py --var /var/apps/CloudSaver/var
 ```
+
+### 从 1.0.3 及更早版本升级
+
+1.0.0–1.0.3 以 root 运行，会在数据目录留下 root 所有的条目。飞牛不会在应用改为专用账户运行时转移这些文件的所有权，所以直接升级会被 1.0.4 拒绝，并在应用中心提示先迁移。迁移只需执行一次：
+
+1. 从本项目 Release 下载 `migrate_legacy_layout.py`，上传到 NAS。
+2. 通过 SSH 以管理员身份执行。不带参数时只显示将要迁移的条目，确认后加 `--apply`：
+
+   ```bash
+   sudo python3 migrate_legacy_layout.py
+   sudo python3 migrate_legacy_layout.py --apply
+   ```
+
+   工具会通过应用中心停止 CloudSaver，把数据目录中 root 所有的条目交给 CloudSaver 账户（文件内容不变），并停用旧版本的启动脚本。回滚所需的原始脚本、权限和条目清单保存在 `var/private/legacy-migration/`。
+3. 在应用中心手动安装 1.0.4 或更高版本的 FPK，按提示完成升级。频道、账号、插件、密钥和运行模式全部保留。
+
+升级完成前如需退回 1.0.3，执行 `sudo python3 migrate_legacy_layout.py --rollback`，再在应用中心启动。升级完成后不再支持退回 root 布局，请改用升级检查点或独立备份恢复。
 
 快照包含 `data`、`config` 和 `runtime-options.json`，需按私密数据保管，并另行核实恢复材料。恢复到新安装时应一并恢复运行模式，避免改变旧配置的启动行为。应用内快照不能替代独立存储备份。
 
@@ -109,4 +126,4 @@ sudo python3 /var/apps/CloudSaver/target/tools/snapshot_state.py --var /var/apps
 
 本项目的 MIT 许可覆盖封装代码；上游应用和第三方资料各自遵循其授权。CloudSaver 较新上游程序只在安装设备从官方来源获取，不随公开 FPK 或源码附件分发。
 
-随包官方图标的来源及 MIT 许可见 `target/THIRD_PARTY_NOTICES.md`，也可在[公开仓库](https://github.com/CyberShadowX/CloudSaver-For-FNOS/blob/main/THIRD_PARTY_NOTICES.md)查看。1.0.3 恢复应用名称为 CloudSaver，并保留官方图标；历史安装包保留原始内容。
+随包官方图标和 Python 运行依赖的来源及许可见 `target/THIRD_PARTY_NOTICES.md`，也可在[公开仓库](https://github.com/CyberShadowX/CloudSaver-For-FNOS/blob/main/THIRD_PARTY_NOTICES.md)查看；各依赖的完整许可文本位于 `target/vendor/python/*.dist-info/`。历史安装包保留原始内容。
