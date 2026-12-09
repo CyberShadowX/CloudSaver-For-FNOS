@@ -30,8 +30,27 @@
     if (originalNames.has(document.title) && document.title !== newName) document.title = newName;
   };
 
+  // First-run help on the upstream login page. Upstream defaults: the administrator code only
+  // works while no administrator exists; later users need the code their administrator sets.
+  const hints = {
+    'pane-login': '首次使用？请点上方「注册/重置」创建账号，第一个管理员使用注册码 230713。',
+    'pane-register': '第一个管理员使用注册码 230713（创建管理员后自动失效）；其他用户请使用管理员提供的注册码（默认 9527，可在「系统设置 → 注册码设置」修改或关闭注册）。',
+  };
+  const addHints = () => {
+    for (const [pane, text] of Object.entries(hints)) {
+      const form = document.querySelector(`#${pane} form`);
+      if (!form || form.querySelector(':scope > .cloudsaver-register-hint')) continue;
+      const hint = document.createElement('p');
+      hint.className = 'cloudsaver-register-hint';
+      hint.textContent = text;
+      hint.style.cssText = 'margin:0 0 12px;font-size:12px;line-height:1.6;color:#606266;';
+      form.insertBefore(hint, form.firstChild);
+    }
+  };
+
   const observer = new MutationObserver(refresh);
   const discover = () => {
+    addHints();
     observer.disconnect();
     images = Array.from(document.querySelectorAll('img.logo__image, img.login__logo'));
     const selected = new Set(document.querySelectorAll('h1.login__title'));

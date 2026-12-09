@@ -412,7 +412,10 @@ global.document={
   if (selector === 'a.github-link') return links;
   throw new Error('Unexpected broad selector');
  },
- querySelector(selector) { assert.equal(selector,'title'); return title; },
+ querySelector(selector) {
+  if (selector === '#pane-login form' || selector === '#pane-register form') return null;
+  assert.equal(selector,'title'); return title;
+ },
  get title() { return title.textContent; },
  set title(value) { title.textContent=value; }
 };
@@ -491,6 +494,36 @@ console.log(JSON.stringify({fixedBrands:true,resourcePreserved:true,remountHandl
             "fixedBrands": True, "resourcePreserved": True, "remountHandled": True, "scopedObservers": True,
             "githubCase": True, "urlPartsPreserved": True, "linkRemountHandled": True,
         })
+
+    @unittest.skipUnless(shutil.which("node"), "Requires Node.js")
+    def test_branding_adds_registration_hints_once_as_plain_text(self):
+        script = r"""const assert = require('node:assert/strict');
+const makeForm = () => ({children:[], firstChild:null,
+ querySelector(selector) { assert.equal(selector, ':scope > .cloudsaver-register-hint');
+  return this.children.find(c => c.className === 'cloudsaver-register-hint') || null; },
+ insertBefore(node, before) { assert.equal(before, this.firstChild); this.children.unshift(node); this.firstChild = node; }});
+const forms = {'#pane-login form': makeForm(), '#pane-register form': makeForm()};
+let tick;
+global.MutationObserver = class { disconnect() {} observe() {} };
+global.document = {
+ createElement(tag) { assert.equal(tag, 'p'); return {style:{}, set innerHTML(v) { throw new Error('innerHTML used'); }}; },
+ querySelectorAll() { return []; },
+ querySelector(selector) { return selector in forms ? forms[selector] : null; },
+ title: 'CloudSaver',
+};
+global.window = {setInterval(callback) { tick = callback; return 1; }};
+require(process.argv[1]);
+tick(); tick();
+const login = forms['#pane-login form'].children, register = forms['#pane-register form'].children;
+assert.equal(login.length, 1); assert.equal(register.length, 1);
+assert.match(login[0].textContent, /注册\/重置/); assert.match(login[0].textContent, /230713/);
+assert.match(register[0].textContent, /230713/); assert.match(register[0].textContent, /9527/);
+console.log('ok');
+"""
+        result = subprocess.run([shutil.which("node"), "-e", script, str(ROOT / "runtime/branding.js")],
+                                text=True, capture_output=True, timeout=10)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.strip(), "ok")
 
     def test_dotenv_is_loaded_before_loopback_and_early_production_validation(self):
         root = temporary_case(self)

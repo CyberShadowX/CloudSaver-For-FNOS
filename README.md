@@ -4,11 +4,11 @@
 
 [CloudSaver For FNOS](https://github.com/CyberShadowX/CloudSaver-For-FNOS) 是本 GitHub 项目的名称。安装到 NAS 的应用始终名为 **CloudSaver**，包括应用中心、桌面图标、网页左上角、浏览器标题和安装名称；使用官方蓝色 CS 图标。个人频道与其他设置保存在设备自己的数据目录。
 
-1.0.4 起改为飞牛**应用专用账户运行**（不再使用 root），安装包使用飞牛开发者证书签名，并已提交飞牛应用中心审核。已在 fnOS `1.2.1202` / Debian 12 / x86_64 完成全新安装、从 1.0.3 迁移升级、启停与真实搜索验收。[验收范围与限制](docs/VALIDATION.md) · [v1.0.4 发行说明](RELEASE_NOTES.md)
+已上架**飞牛应用中心**（搜索 CloudSaver 即可安装）。1.0.4 起以飞牛应用专用账户运行（不使用 root），安装包使用飞牛开发者证书签名。已在 fnOS `1.2.1202` / Debian 12 / x86_64 完成全新安装、从 1.0.3 迁移升级、启停与真实搜索验收。[验收范围与限制](docs/VALIDATION.md) · [v1.0.5 发行说明](RELEASE_NOTES.md)
 
 | 项目 | 当前版本 |
 | --- | --- |
-| 封装版本 | `1.0.4` |
+| 封装版本 | `1.0.5` |
 | 固定上游版本 | CloudSaver `0.9.3` |
 | 平台 | fnOS `1.2.1202` 或以上，x86_64 / amd64（FPK 标识为 `x86`） |
 | 运行身份 | 飞牛为本应用创建的 `CloudSaver` 账户（`run-as=package`） |
@@ -28,8 +28,19 @@
 
 1. 应用中心上架后，在飞牛应用中心搜索 CloudSaver 直接安装。手动安装时，从本项目发行页面取得 FPK 与 `SHA256SUMS.txt`，核对摘要后在应用中心手动上传。
 2. 确认 `8008`、`18009` 端口空闲，安装期间 NAS 可以联网。下载官方程序（约 70 MB）通常需要 1–5 分钟。
-3. 从飞牛桌面打开 CloudSaver。新部署按上游页面完成注册（上游默认管理员注册码 `230713`、普通用户 `9527`，注册后可在系统设置修改）、网络和网盘设置。
+3. 从飞牛桌面打开 CloudSaver，按下节注册账号，再完成网络和网盘设置。
 4. 搜索依赖 Telegram 公开频道。国内网络通常需要在「系统设置 → 代理设置」填写可用代理，否则搜索结果为空。
+
+### 首次注册（注册码）
+
+CloudSaver 注册账号需要注册码，登录页和安装向导会显示同样的提示：
+
+| 账号 | 注册码 | 说明 |
+| --- | --- | --- |
+| 第一个管理员 | `230713` | 上游默认值，只在还没有管理员时有效，创建管理员后自动失效 |
+| 其他用户 | `9527` | 默认普通注册码；管理员可在「系统设置 → 注册码设置」修改，或改为「关闭注册」 |
+
+打开网页后点「注册/重置」，填写用户名、密码和注册码即可。建议管理员创建后立即修改普通注册码，或在不需要其他用户时关闭注册。
 
 默认入口使用 HTTP，适合受控的家庭网络或已有的安全远程入口；需要 HTTPS 时，可使用自己的受控反向代理。日常使用、存储位置、备份与恢复详见 [使用与迁移指南](docs/USER_GUIDE.md)。
 
@@ -43,7 +54,7 @@ sudo python3 migrate_legacy_layout.py           # 只显示将要迁移的条目
 sudo python3 migrate_legacy_layout.py --apply   # 停止旧版、交还文件所有权（内容不变）、停用旧启动脚本
 ```
 
-随后在应用中心手动安装 1.0.4 FPK 完成升级，频道、账号、插件、密钥和运行模式全部保留，升级时还会自动生成配置检查点。升级前如需退回 1.0.3，执行 `sudo python3 migrate_legacy_layout.py --rollback`。详见 [使用指南](docs/USER_GUIDE.md#从-103-及更早版本升级)。
+随后在应用中心手动安装 1.0.4 或更高版本的 FPK 完成升级，频道、账号、插件、密钥和运行模式全部保留，升级时还会自动生成配置检查点。升级前如需退回 1.0.3，执行 `sudo python3 migrate_legacy_layout.py --rollback`。详见 [使用指南](docs/USER_GUIDE.md#从-103-及更早版本升级)。
 
 ## 从 Docker 迁移
 
@@ -74,7 +85,7 @@ $env:AIOHTTP_NO_EXTENSIONS=1; python -m unittest discover -s tests -q
 python tools/build_package.py --fnpack 'F:\path\to\fnpack-1.3.4-windows-amd64' --key developer.key --cert developer.crt
 ```
 
-构建器只接受官方 fnpack `1.3.4`（Windows 或 Linux x86 版本，SHA-256 固定在 [build_package.py](tools/build_package.py)），按清单下载并校验依赖 wheel，用开发者证书签名，并原样发布 fnpack 的签名输出。没有证书时可加 `--nosign` 生成仅供本地测试的 `*-unsigned-test.fpk`，该包不能上架。构建输出为 `dist/CloudSaver-1.0.4-x86.fpk`、`dist/build-inventory.json` 和 `dist/SHA256SUMS.txt`。Windows 上的 Linux 专属测试会跳过，源码测试通过不能替代目标 NAS 实测。
+构建器只接受官方 fnpack `1.3.4`（Windows 或 Linux x86 版本，SHA-256 固定在 [build_package.py](tools/build_package.py)），按清单下载并校验依赖 wheel，用开发者证书签名，并原样发布 fnpack 的签名输出。没有证书时可加 `--nosign` 生成仅供本地测试的 `*-unsigned-test.fpk`，该包不能上架。构建输出为 `dist/CloudSaver-1.0.5-x86.fpk`、`dist/build-inventory.json` 和 `dist/SHA256SUMS.txt`。Windows 上的 Linux 专属测试会跳过，源码测试通过不能替代目标 NAS 实测。
 
 ## 更新与恢复
 

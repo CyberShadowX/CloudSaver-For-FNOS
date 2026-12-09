@@ -21,7 +21,7 @@ import urllib.request
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
-VERSION = "1.0.4"
+VERSION = "1.0.5"
 # Keep the installed identity stable so upgrades retain the existing account and data.
 APP_ID = "CloudSaver"
 DISPLAY_NAME = "CloudSaver"
@@ -47,11 +47,12 @@ DESCRIPTION = (
     "分享链接解析，并可转存到 115 网盘、夸克网盘、天翼网盘、123 云盘等。"
     "本应用为飞牛原生封装：首次安装联网下载固定版本的官方程序（约 70 MB，逐层校验摘要），"
     "运行不依赖 Docker，服务以应用专用低权限账户运行。"
+    "首次打开请点「注册/重置」：第一个管理员使用注册码 230713，其他用户默认 9527（管理员可修改）。"
+    "搜索依赖 Telegram 公开频道，国内网络需在「系统设置 → 代理设置」填写代理。"
 )
 CHANGELOG = (
-    "改为应用专用账户运行（不再使用 root）；随包携带运行依赖，不再在安装时调用 apt；"
-    "Docker Hub 无法访问时自动改用固定的国内镜像下载官方程序，内容按固定摘要校验；"
-    "安装、启动失败时在应用中心显示具体原因。"
+    "登录页和安装向导直接显示注册码：第一个管理员用 230713，其他用户默认 9527；"
+    "商店介绍补充注册与代理说明；端口、下载校验失败等情况的提示更准确。"
 )
 LEGACY_MESSAGE = ("检测到 CloudSaver 1.0.3 及更早版本留下的 root 目录，需先在 NAS 上以管理员身份执行一次迁移，"
                   "再安装本版本。迁移命令见 https://github.com/CyberShadowX/CloudSaver-For-FNOS#从-103-及更早版本升级")
@@ -236,7 +237,11 @@ def stage_package(stage: Path, wheel_cache: Path) -> dict[str, bytes]:
     save(stage / "config/resource", {})
     save(stage / "wizard/install", [{"stepTitle": "安装说明", "items": [{"type": "tips", "helpText":
         "首次安装需要联网下载 CloudSaver 0.9.3 官方程序（约 70 MB），优先使用 Docker Hub，无法访问时自动改用国内镜像，"
-        "内容均按固定摘要校验。下载需要 1–5 分钟，请耐心等待。默认网页端口 8008。安装包不含任何个人频道、账号或网盘配置。"}]}])
+        "内容均按固定摘要校验。下载需要 1–5 分钟，请耐心等待。默认网页端口 8008。安装包不含任何个人频道、账号或网盘配置。"},
+        {"type": "tips", "helpText":
+        "首次打开 CloudSaver 请点「注册/重置」创建账号：第一个管理员使用注册码 230713（创建后自动失效）；"
+        "其他用户使用普通注册码，默认 9527，管理员可在「系统设置 → 注册码设置」修改或关闭注册。"
+        "搜索依赖 Telegram 公开频道，国内网络请在「系统设置 → 代理设置」填写可用代理。"}]}])
     for name, script in hooks().items():
         save(stage / "cmd" / name, script)
     return payload
