@@ -4,13 +4,14 @@
 
 [CloudSaver For FNOS](https://github.com/CyberShadowX/CloudSaver-For-FNOS) 是本 GitHub 项目的名称。安装到 NAS 的应用始终名为 **CloudSaver**，包括应用中心、桌面图标、网页左上角、浏览器标题和安装名称；使用官方蓝色 CS 图标。个人频道与其他设置保存在设备自己的数据目录。
 
-已上架**飞牛应用中心**（搜索 CloudSaver 即可安装）。1.0.4 起以飞牛应用专用账户运行（不使用 root），安装包使用飞牛开发者证书签名。已在 fnOS `1.2.1202` / Debian 12 / x86_64 完成全新安装、从 1.0.3 迁移升级、启停与真实搜索验收。[验收范围与限制](docs/VALIDATION.md) · [v1.0.5 发行说明](RELEASE_NOTES.md)
+已上架**飞牛应用中心**（搜索 CloudSaver 即可安装）。**1.1.0 起不再需要注册码**：安装时在向导里设置登录用户名和密码，装好直接登录；忘记密码在「应用中心 → CloudSaver → 设置」重设。同时提供 x86 与 ARM 两个安装包。应用以飞牛专用账户运行（不使用 root），安装包使用飞牛开发者证书签名。[验收范围与限制](docs/VALIDATION.md) · [v1.1.0 发行说明](RELEASE_NOTES.md)
 
 | 项目 | 当前版本 |
 | --- | --- |
-| 封装版本 | `1.0.5` |
+| 封装版本 | `1.1.0` |
 | 固定上游版本 | CloudSaver `0.9.3` |
-| 平台 | fnOS `1.2.1202` 或以上，x86_64 / amd64（FPK 标识为 `x86`） |
+| 平台 | fnOS `1.2.1202` 或以上；x86_64（`CloudSaver-1.1.0-x86.fpk`）与 ARM64 / aarch64（`CloudSaver-1.1.0-arm.fpk`，使用官方 arm64 镜像，尚未在 ARM 实机验收，问题请提 Issue） |
+| 登录账号 | 安装向导设置，无注册码；「应用中心 → CloudSaver → 设置」可重设 |
 | 运行身份 | 飞牛为本应用创建的 `CloudSaver` 账户（`run-as=package`） |
 | 网页入口 | HTTP `8008`，从飞牛桌面图标打开 |
 | 内部后端 | `127.0.0.1:18009` |
@@ -18,29 +19,27 @@
 
 ## 原生运行方式
 
-首次安装时，安装器按 [upstream.json](upstream.json) 的固定摘要获取官方程序：优先访问官方 Docker Hub，无法访问时依次改用国内镜像 `docker.1ms.run`、`docker.1panel.live`。无论来源，镜像清单、配置和每一层内容都按固定摘要校验，镜像只能让下载失败，不能改变内容。随后提取为应用私有的 Node、musl 依赖、CloudSaver 程序和静态网页。下载使用的匿名访问令牌仅保留在内存中。
+首次安装时，安装器按 [upstream.json](upstream.json) 为本机 CPU（amd64 或 arm64）声明的固定摘要获取官方程序。来源有官方 Docker Hub 和国内镜像 `docker.1ms.run`、`docker.1panel.live`：安装器先并行测速（只取很小的清单文件），从最快的可用来源开始下载，失败时自动换源并整体重试一次，不再在 Docker Hub 超时上干等。无论来源，镜像清单、配置和每一层内容都按固定摘要校验，镜像只能让下载失败，不能改变内容。随后提取为应用私有的 Node、musl 依赖、CloudSaver 程序和静态网页。下载使用的匿名访问令牌仅保留在内存中。
 
 安装、升级、启停钩子和服务全部以应用专用账户运行，不需要 root、Docker daemon、chroot 或容器命名空间。封装自身所需的 aiohttp 等纯 Python 依赖固定版本和 SHA-256 后随包提供（见 [vendor/python-wheels.json](vendor/python-wheels.json)），不再在安装时调用 `apt`。安装或启动失败时，应用中心会显示具体原因。
 
-上游目前公开的源码停在 `0.2.5`，与较新官方镜像的实现存在差异。本仓库和 FPK **不分发较新版本的上游程序**，安装设备从作者官方来源获取。这里的 [MIT 许可](LICENSE) 仅覆盖本仓库维护的封装代码，不扩展上游程序或其他项目的授权范围。[上游版本说明](https://github.com/jiangrui1994/CloudSaver#readme)
+上游目前公开的源码停在 `0.2.5`，较新的官方镜像由作者另行构建、未附带可再分发的许可。因此本仓库和 FPK **不分发上游程序**，安装设备从作者官方来源获取。这里的 [MIT 许可](LICENSE) 仅覆盖本仓库维护的封装代码，不扩展上游程序或其他项目的授权范围。[上游版本说明](https://github.com/jiangrui1994/CloudSaver#readme)
 
 ## 安装与使用
 
-1. 应用中心上架后，在飞牛应用中心搜索 CloudSaver 直接安装。手动安装时，从本项目发行页面取得 FPK 与 `SHA256SUMS.txt`，核对摘要后在应用中心手动上传。
-2. 确认 `8008`、`18009` 端口空闲，安装期间 NAS 可以联网。下载官方程序（约 70 MB）通常需要 1–5 分钟。
-3. 从飞牛桌面打开 CloudSaver，按下节注册账号，再完成网络和网盘设置。
-4. 搜索依赖 Telegram 公开频道。国内网络通常需要在「系统设置 → 代理设置」填写可用代理，否则搜索结果为空。
+1. 在飞牛应用中心搜索 CloudSaver 直接安装，应用中心会按设备自动选择 x86 或 ARM 版本。手动安装时，从本项目发行页面取得对应 CPU 的 FPK 与 `SHA256SUMS.txt`，核对摘要后在应用中心手动上传。
+2. 安装向导第一步设置**登录用户名和密码**（用户名 3–20 位英文字母、数字或 `_ . @ -`；密码 6–64 位，不含空格和中文）。这就是 CloudSaver 的管理员账号，不需要任何注册码。
+3. 确认 `8008`、`18009` 端口空闲，安装期间 NAS 可以联网。获取官方程序（约 70 MB）通常 1–3 分钟。
+4. 从飞牛桌面打开 CloudSaver，用向导里设置的账号登录，再完成网络和网盘设置。
+5. 搜索依赖 Telegram 公开频道。国内网络通常需要在「系统设置 → 代理设置」填写可用代理，否则搜索结果为空。
 
-### 首次注册（注册码）
+### 登录账号
 
-CloudSaver 注册账号需要注册码，登录页和安装向导会显示同样的提示：
-
-| 账号 | 注册码 | 说明 |
-| --- | --- | --- |
-| 第一个管理员 | `230713` | 上游默认值，只在还没有管理员时有效，创建管理员后自动失效 |
-| 其他用户 | `9527` | 默认普通注册码；管理员可在「系统设置 → 注册码设置」修改，或改为「关闭注册」 |
-
-打开网页后点「注册/重置」，填写用户名、密码和注册码即可。建议管理员创建后立即修改普通注册码，或在不需要其他用户时关闭注册。
+- 账号由安装向导创建：服务首次启动时，封装在本机直接调用官方程序创建这个管理员，用户全程看不到注册码。
+- **忘记密码或想改用户名**：飞牛「应用中心 → 已安装 → CloudSaver → 设置」，填写用户名和新密码后提交，几秒内生效，无需重启。填写已有管理员的用户名即重设其密码；只有一个管理员时填写新用户名会同时改名。
+- 网页上的「注册/重置」入口已隐藏，公开注册接口被封装网关拒绝，局域网里的其他人无法再用默认注册码 `9527` 自行注册。
+- 从 1.0.x 升级的用户：原账号、密码和全部数据保持不变。如果当初没注册成功，同样在「设置」里填写用户名和密码即可创建管理员。
+- 向导填写的密码只在安装或设置提交时写入一次应用私有文件（`0600`），服务应用后立即删除，不进入日志，也不会传给 CloudSaver 进程的环境变量。
 
 默认入口使用 HTTP，适合受控的家庭网络或已有的安全远程入口；需要 HTTPS 时，可使用自己的受控反向代理。日常使用、存储位置、备份与恢复详见 [使用与迁移指南](docs/USER_GUIDE.md)。
 
@@ -85,7 +84,7 @@ $env:AIOHTTP_NO_EXTENSIONS=1; python -m unittest discover -s tests -q
 python tools/build_package.py --fnpack 'F:\path\to\fnpack-1.3.4-windows-amd64' --key developer.key --cert developer.crt
 ```
 
-构建器只接受官方 fnpack `1.3.4`（Windows 或 Linux x86 版本，SHA-256 固定在 [build_package.py](tools/build_package.py)），按清单下载并校验依赖 wheel，用开发者证书签名，并原样发布 fnpack 的签名输出。没有证书时可加 `--nosign` 生成仅供本地测试的 `*-unsigned-test.fpk`，该包不能上架。构建输出为 `dist/CloudSaver-1.0.5-x86.fpk`、`dist/build-inventory.json` 和 `dist/SHA256SUMS.txt`。Windows 上的 Linux 专属测试会跳过，源码测试通过不能替代目标 NAS 实测。
+构建器只接受官方 fnpack `1.3.4`（Windows 或 Linux x86 版本，SHA-256 固定在 [build_package.py](tools/build_package.py)），按清单下载并校验依赖 wheel，用开发者证书签名，并原样发布 fnpack 的签名输出。默认一次构建 x86 与 ARM 两个包（可用 `--platform x86` 或 `--platform arm` 只构建一个），两者只有平台声明和固定的上游镜像不同。没有证书时可加 `--nosign` 生成仅供本地测试的 `*-unsigned-test.fpk`，该包不能上架。构建输出为 `dist/CloudSaver-1.1.0-x86.fpk`、`dist/CloudSaver-1.1.0-arm.fpk`、`dist/build-inventory.json` 和 `dist/SHA256SUMS.txt`。Windows 上的 Linux 专属测试会跳过，源码测试通过不能替代目标 NAS 实测。
 
 ## 更新与恢复
 

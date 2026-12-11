@@ -1,8 +1,11 @@
 """Fetch a digest-pinned official Docker Hub image without a Docker daemon.
 
 Docker Hub is tried first, then fixed public mirrors for networks where it is
-unreachable. Every manifest, config and layer is verified against the pinned
-digests, so a mirror can only make a download fail, never change its content.
+unreachable. With ``probe=True`` (used by installation) every source is first
+probed in parallel for the small pinned manifest and the download starts with the
+fastest reachable one, so an unreachable Docker Hub no longer costs its timeouts.
+Every manifest, config and layer is verified against the pinned digests, so a
+mirror can only make a download fail, never change its content.
 Anonymous registry credentials remain in memory. Only verified content-addressed
 blobs and a newly created Docker-save-layout archive are written to disk. The
 archive retains compressed layer bytes for extract_runtime's diff_id checks.
@@ -10,6 +13,7 @@ archive retains compressed layer bytes for extract_runtime's diff_id checks.
 from __future__ import annotations
 
 import argparse
+from concurrent.futures import ThreadPoolExecutor, wait
 import contextlib
 from dataclasses import dataclass
 import hashlib
@@ -90,6 +94,9 @@ LAYER_TYPES = frozenset((
     "application/vnd.oci.image.layer.v1.tar+zstd",
 ))
 ACCEPT_MANIFEST = ", ".join(sorted(MANIFEST_TYPES | INDEX_TYPES))
+# Parallel reachability probe: per-request timeout and the whole probing window.
+PROBE_TIMEOUT = 6.0
+PROBE_WINDOW = 15.0
 
 
 @dataclass(frozen=True)
@@ -516,15 +523,49 @@ def _write_archive(cache: _Cache, output: Path, repository: str, config: dict, l
     return archive_hash.hexdigest(), archive_size
 
 
+def _probe(source: Source, repository: str, manifest_digest: str, http_open) -> float | None:
+    """Seconds to fetch and verify the small pinned manifest from one source, or None."""
+    started = time.monotonic()
+    registry = _Registry(repository, Limits(timeout=PROBE_TIMEOUT, max_seconds=PROBE_WINDOW),
+                         http_open, source)
+    try:
+        with contextlib.closing(registry.open_object("manifests", manifest_digest)) as response:
+            _, _, actual = registry.read(response, maximum=Limits().max_json_bytes)
+    except Exception:
+        return None
+    finally:
+        registry.token = None
+    return time.monotonic() - started if actual == manifest_digest else None
+
+
+def rank_sources(sources, repository, manifest_digest, *, http_open=None, window: float = PROBE_WINDOW):
+    """Order sources by verified manifest latency; unreachable ones keep their order at the end."""
+    repository, manifest_digest = _repository(repository), _digest(manifest_digest)
+    pool = ThreadPoolExecutor(max_workers=len(sources), thread_name_prefix="registry-probe")
+    try:
+        futures = [pool.submit(_probe, source, repository, manifest_digest, http_open) for source in sources]
+        wait(futures, timeout=window)
+        timings = [future.result() if future.done() else None for future in futures]
+    finally:
+        pool.shutdown(wait=False, cancel_futures=True)
+    reachable = sorted((timing, index) for index, timing in enumerate(timings) if timing is not None)
+    return tuple(sources[index] for _, index in reachable) + tuple(
+        source for source, timing in zip(sources, timings) if timing is None)
+
+
 def fetch_image(cache, output_archive, repository, manifest_digest, expected_image_id,
-                architecture="amd64", *, http_open=None, limits=None, sources=REGISTRY_SOURCES) -> dict:
+                architecture="amd64", *, http_open=None, limits=None, sources=REGISTRY_SOURCES,
+                probe: bool = False) -> dict:
     """Try each fixed source in order and return a non-sensitive receipt.
 
     http_open is a non-redirecting test hook. The blob cache is content-addressed and
     shared, so layers already verified from one source are not downloaded again.
+    probe=True first ranks the sources by a parallel manifest probe.
     """
     if not sources or not all(isinstance(source, Source) for source in sources):
         raise FetchError("invalid_sources")
+    if probe and len(sources) > 1:
+        sources = rank_sources(tuple(sources), repository, manifest_digest, http_open=http_open)
     failures = []
     budget = limits.max_seconds if isinstance(limits, Limits) else Limits().max_seconds
     deadline = time.monotonic() + budget if isinstance(budget, (int, float)) and budget > 0 else None
@@ -603,6 +644,8 @@ def main(argv=None) -> int:
     parser.add_argument("--upstream", required=True)
     parser.add_argument("--cache", required=True)
     parser.add_argument("--output", required=True)
+    parser.add_argument("--platform", choices=("x86", "arm"), default="x86",
+                        help="fnOS platform to select from a multi-platform upstream.json")
     args = parser.parse_args(argv)
     try:
         metadata = _absolute(args.upstream)
@@ -610,6 +653,11 @@ def main(argv=None) -> int:
             if size > Limits().max_json_bytes:
                 raise FetchError("upstream_metadata_size_limit")
             declaration = _parse_json(source.read(Limits().max_json_bytes + 1))
+        if isinstance(declaration.get("platforms"), dict):
+            selected = declaration["platforms"].get(args.platform)
+            if not isinstance(selected, dict):
+                raise FetchError("unsupported_architecture")
+            declaration = {**declaration, **selected}
         result = fetch_image(args.cache, args.output, declaration.get("repository"),
                              declaration.get("manifest_digest"), declaration.get("image_id"),
                              declaration.get("architecture", "amd64"))

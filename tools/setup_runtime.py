@@ -1,4 +1,9 @@
-"""Prepare the pinned official program; device configuration is never a build input."""
+"""Prepare the pinned official program; device configuration is never a build input.
+
+The official program is not redistributed in the FPK. The installing device
+downloads the image for its own CPU from the fastest reachable fixed source
+(parallel probe) and verifies every manifest, config and layer digest.
+"""
 from __future__ import annotations
 
 import argparse
@@ -19,6 +24,11 @@ class SetupError(ValueError):
     pass
 
 
+DEFAULT_LOADER = "lib/ld-musl-x86_64.so.1"
+LOADERS = ("lib/ld-musl-x86_64.so.1", "lib/ld-musl-aarch64.so.1")
+DOWNLOAD_ATTEMPTS = 2
+
+
 def plain(path: Path) -> Path:
     absolute = Path(os.path.abspath(path))
     for item in (absolute, *absolute.parents):
@@ -27,7 +37,9 @@ def plain(path: Path) -> Path:
     return absolute
 
 
-def verify_runtime(runtime: Path, image_id: str) -> dict:
+def verify_runtime(runtime: Path, image_id: str, loader: str = DEFAULT_LOADER) -> dict:
+    if loader not in LOADERS:
+        raise SetupError("unsupported_runtime_loader")
     plain(runtime)
     inventory_path = plain(runtime / "runtime-inventory.json")
     if not inventory_path.is_file() or inventory_path.stat().st_size > 16 * 1024 * 1024:
@@ -55,7 +67,7 @@ def verify_runtime(runtime: Path, image_id: str) -> dict:
                     raise SetupError("runtime_file_changed")
         else:
             raise SetupError("invalid_inventory_type")
-    for required in ("lib/ld-musl-x86_64.so.1", "usr/local/bin/node", "app/dist-final/app.js",
+    for required in (loader, "usr/local/bin/node", "app/dist-final/app.js",
                      "usr/share/nginx/html/index.html"):
         if not (runtime / required).is_file():
             raise SetupError("required_runtime_file_missing")
@@ -84,7 +96,7 @@ def read_options(var: Path, *, expected_uid: int | None = None) -> dict:
     return value
 
 
-def initialize_state(var: Path, runtime: Path) -> None:
+def initialize_state(var: Path, runtime: Path, loader: str = DEFAULT_LOADER) -> None:
     """Create private state as the package user; ownership is inherent, never chowned."""
     for folder in ("data", "config", "logs", "run", "cache", "home", "tmp"):
         path = plain(var / folder)
@@ -121,7 +133,9 @@ def initialize_state(var: Path, runtime: Path) -> None:
     bin_folder.chmod(0o755)
     launcher = plain(bin_folder / "node")
     import shlex
-    command = [str(runtime / "lib/ld-musl-x86_64.so.1"), "--library-path",
+    if loader not in LOADERS:
+        raise SetupError("unsupported_runtime_loader")
+    command = [str(runtime / loader), "--library-path",
                str(runtime / "usr/lib") + ":" + str(runtime / "lib"),
                str(runtime / "usr/local/bin/node")]
     script = "#!/bin/sh\nexec " + " ".join(shlex.quote(part) for part in command) + ' "$@"\n'
@@ -149,21 +163,31 @@ def setup(base: Path, var: Path, user: str, archive: Path | None = None) -> dict
     # The program tree and the var directory itself belong to App Center (root
     # owner plus a package-user ACL). Never chmod them: that rewrites the ACL mask.
     metadata = json.loads((base / "upstream.json").read_text(encoding="utf-8"))
+    loader = metadata.get("loader", DEFAULT_LOADER)
     runtime = var / "runtime"
     if not runtime.exists():
         if archive is None:
-            from fetch_image import fetch_image
+            from fetch_image import FetchError, FATAL_CODES, fetch_image
             private = plain(var / "private")
             private.mkdir(mode=0o700, exist_ok=True)
             private.chmod(0o700)
             cache = plain(private / "download-cache")
             archive = private / ("official-" + metadata["image_id"].split(":", 1)[1] + ".tar")
-            if not archive.exists():
-                fetch_image(cache, archive, metadata["repository"], metadata["manifest_digest"],
-                            metadata["image_id"], metadata["architecture"])
+            for attempt in range(DOWNLOAD_ATTEMPTS):
+                if archive.exists():
+                    break
+                try:
+                    fetch_image(cache, archive, metadata["repository"], metadata["manifest_digest"],
+                                metadata["image_id"], metadata["architecture"], probe=True)
+                except FetchError as error:
+                    # Verified layers stay in the shared cache, so a retry resumes rather than restarts.
+                    if error.code in FATAL_CODES or attempt + 1 == DOWNLOAD_ATTEMPTS:
+                        raise
+                    import time
+                    time.sleep(3)
         extract_runtime(archive, runtime, metadata["image_id"])
-    inventory = verify_runtime(runtime, metadata["image_id"])
-    initialize_state(var, runtime)
+    inventory = verify_runtime(runtime, metadata["image_id"], loader)
+    initialize_state(var, runtime, loader)
     options = plain(var / "runtime-options.json")
     if not options.exists():
         with options.open("x", encoding="utf-8", newline="\n") as stream:

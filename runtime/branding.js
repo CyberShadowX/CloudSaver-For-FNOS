@@ -30,21 +30,63 @@
     if (originalNames.has(document.title) && document.title !== newName) document.title = newName;
   };
 
-  // First-run help on the upstream login page. Upstream defaults: the administrator code only
-  // works while no administrator exists; later users need the code their administrator sets.
-  const hints = {
-    'pane-login': '首次使用？请点上方「注册/重置」创建账号，第一个管理员使用注册码 230713。',
-    'pane-register': '第一个管理员使用注册码 230713（创建管理员后自动失效）；其他用户请使用管理员提供的注册码（默认 9527，可在「系统设置 → 注册码设置」修改或关闭注册）。',
+  // Accounts come from the fnOS install wizard; the upstream sign-up tab and its
+  // registration codes are not used (the gateway also refuses the sign-up API).
+  const loginHint = '请使用安装 CloudSaver 时在安装向导中设置的用户名和密码登录。'
+    + '忘记密码可在飞牛「应用中心 → CloudSaver → 设置」中重设。';
+  let accountMessage = '';
+  let accountChecks = 0;
+  let accountTimer = null;
+  const checkAccount = () => {
+    if (typeof fetch !== 'function' || accountChecks >= 40) return;
+    accountChecks += 1;
+    fetch('/_CloudSaver/account', {cache: 'no-store', credentials: 'same-origin'})
+      .then((response) => (response.ok ? response.json() : null))
+      .then((status) => {
+        if (!status || typeof status.message !== 'string') return;
+        accountMessage = status.message;
+        addHints();
+        if (status.state === 'pending' && accountTimer === null) {
+          accountTimer = window.setTimeout(() => { accountTimer = null; checkAccount(); }, 3000);
+        }
+      })
+      .catch(() => {});
+  };
+  const loginForms = () => {
+    const forms = Array.from(document.querySelectorAll('#pane-login form'));
+    if (!forms.length) {
+      const mobile = document.querySelector('form.login__form');
+      if (mobile) forms.push(mobile);
+    }
+    return forms;
+  };
+  const hideRegistration = () => {
+    for (const tab of document.querySelectorAll('#tab-register, #pane-register')) {
+      if (tab.style.display !== 'none') tab.style.display = 'none';
+    }
+    for (const tab of document.querySelectorAll('.van-tab')) {
+      if (tab.textContent.trim() !== '注册') continue;
+      if (tab.style.display !== 'none') tab.style.display = 'none';
+      // Vant positions its underline for two tabs; with one tab left it would sit off-centre.
+      const line = tab.parentElement && tab.parentElement.querySelector('.van-tabs__line');
+      if (line && line.style.display !== 'none') line.style.display = 'none';
+    }
   };
   const addHints = () => {
-    for (const [pane, text] of Object.entries(hints)) {
-      const form = document.querySelector(`#${pane} form`);
-      if (!form || form.querySelector(':scope > .cloudsaver-register-hint')) continue;
-      const hint = document.createElement('p');
-      hint.className = 'cloudsaver-register-hint';
-      hint.textContent = text;
-      hint.style.cssText = 'margin:0 0 12px;font-size:12px;line-height:1.6;color:#606266;';
-      form.insertBefore(hint, form.firstChild);
+    hideRegistration();
+    for (const form of loginForms()) {
+      let hint = form.querySelector(':scope > .cloudsaver-login-hint');
+      if (!hint) {
+        hint = document.createElement('p');
+        hint.className = 'cloudsaver-login-hint';
+        hint.style.cssText = 'margin:0 0 12px;font-size:12px;line-height:1.6;color:#606266;';
+        form.insertBefore(hint, form.firstChild);
+        if (accountChecks === 0) checkAccount();
+      }
+      const text = accountMessage ? accountMessage + ' ' + loginHint : loginHint;
+      if (hint.textContent !== text) hint.textContent = text;
+      const warning = accountMessage && !accountMessage.startsWith('正在');
+      hint.style.color = warning ? '#e6a23c' : '#606266';
     }
   };
 

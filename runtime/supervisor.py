@@ -2,7 +2,9 @@
 
 The official program is obtained separately, not bundled by this module. The
 caller prepares its configuration/data links and launches this supervisor as
-the dedicated application user. No credentials or migrations are created here.
+the dedicated application user. No migrations are created here; the only
+credential it handles is the login account requested by the fnOS wizard
+(see account.py), applied through the official program on the loopback backend.
 """
 from __future__ import annotations
 
@@ -15,6 +17,8 @@ import logging
 import mimetypes
 import os
 from pathlib import Path
+import platform
+import re
 import signal
 import stat
 import subprocess
@@ -26,16 +30,48 @@ from aiohttp import web
 from multidict import CIMultiDict
 from yarl import URL
 
+try:  # imported as runtime.supervisor by the tests
+    from . import account
+except ImportError:  # run directly by lifecycle.py
+    import account
+
 
 MAX_BODY = 128 * 1024 * 1024
 MAX_BRANDING_HTML = 2 * 1024 * 1024
 BRANDING_SCRIPT_URL = "/_CloudSaver/branding.js"
 BRANDING_SCRIPT_TAG = b'<script defer src="/_CloudSaver/branding.js"></script>'
+ACCOUNT_STATUS_URL = "/_CloudSaver/account"
 FRONTEND_SHUTDOWN_TIMEOUT = 5.0
+ACCOUNT_APPLY_TIMEOUT = 45.0
+ACCOUNT_POLL_INTERVAL = 2.0
+# Accounts are managed by the fnOS wizard. Of the public /api/user/* routes only login stays
+# reachable: the upstream Express router is case-insensitive and tolerant of extra slashes, so
+# sign-up and the log-only reset code are refused for every spelling, not just the exact path.
+PUBLIC_USER_PREFIX = "/api/user/"
+PUBLIC_USER_ALLOWED = frozenset(("/api/user/login",))
+BLOCKED_API_MESSAGE = ("CloudSaver 飞牛版不使用注册码：登录账号在安装向导中设置，"
+                       "忘记密码请到飞牛「应用中心 → CloudSaver → 设置」重设。")
+MUSL_LOADERS = {
+    "x86_64": "lib/ld-musl-x86_64.so.1", "amd64": "lib/ld-musl-x86_64.so.1",
+    "aarch64": "lib/ld-musl-aarch64.so.1", "arm64": "lib/ld-musl-aarch64.so.1",
+}
 HOP_HEADERS = frozenset({
     "connection", "keep-alive", "proxy-authenticate", "proxy-authorization",
     "te", "trailer", "transfer-encoding", "upgrade",
 })
+
+
+def blocked_user_path(path: str) -> bool:
+    normalized = re.sub(r"/+", "/", path).rstrip("/").lower()
+    return normalized.startswith(PUBLIC_USER_PREFIX) and normalized not in PUBLIC_USER_ALLOWED
+
+
+def musl_loader(machine: str | None = None) -> str:
+    """The official image's musl loader for this CPU (x86_64 or aarch64)."""
+    try:
+        return MUSL_LOADERS[(machine or platform.machine()).lower()]
+    except KeyError:
+        raise ValueError("Unsupported CPU architecture") from None
 
 
 def _is_link(path: Path) -> bool:
@@ -137,7 +173,7 @@ class Config:
     def command(self) -> list[str]:
         self.node_launcher()
         runtime = self.runtime.resolve(strict=True)
-        relative = ("lib/ld-musl-x86_64.so.1", "usr/local/bin/node", "app/dist-final/app.js",
+        relative = (musl_loader(), "usr/local/bin/node", "app/dist-final/app.js",
                     "app/node_modules/dotenv/config.js")
         paths = [(runtime / part).resolve(strict=True) for part in relative]
         if any(not path.is_file() or not path.is_relative_to(runtime) for path in paths):
@@ -153,6 +189,8 @@ class Config:
         environment = os.environ.copy()
         environment.pop("NODE_OPTIONS", None)
         environment.pop("NODE_PATH", None)
+        for key in account.wizard_environment_keys(environment):
+            environment.pop(key)
         environment.update(PORT=str(self.backend_port), NODE_ENV=self.node_env,
                            DOTENV_CONFIG_PATH=str(self.runtime / "app/config/env"),
                            CLOUDSAVER_BACKEND_PORT=str(self.backend_port),
@@ -388,7 +426,7 @@ async def _refuse_backend_redirect(_session, _context, parameters):
     raise _BackendRedirectRefused("Backend redirects are disabled")
 
 
-def create_app(frontend: Path, backend_port: int, logger: logging.Logger) -> web.Application:
+def create_app(frontend: Path, backend_port: int, logger: logging.Logger, var: Path | None = None) -> web.Application:
     root = frontend.resolve(strict=True)
     index = (root / "index.html").resolve()
     if not root.is_dir() or not index.is_relative_to(root) or not index.is_file():
@@ -528,6 +566,14 @@ def create_app(frontend: Path, backend_port: int, logger: logging.Logger) -> web
             if request.method not in ("GET", "HEAD"):
                 raise web.HTTPMethodNotAllowed(request.method, ["GET", "HEAD"])
             return web.json_response({"status": "ok"})
+        if blocked_user_path(request.path):
+            return web.json_response({"success": False, "code": 40300, "data": None,
+                                      "message": BLOCKED_API_MESSAGE}, status=403)
+        if request.path == ACCOUNT_STATUS_URL:
+            if request.method not in ("GET", "HEAD"):
+                raise web.HTTPMethodNotAllowed(request.method, ["GET", "HEAD"])
+            status = account.read_status(var) if var is not None else {"state": "unknown", "message": ""}
+            return web.json_response(status, headers={"Cache-Control": "no-store"})
         if (request.path == "/api" or request.path.startswith("/api/")
                 or request.path.startswith("/tele-images/") or request.path.startswith("/socket.io/")):
             return await proxy(request)
@@ -556,6 +602,109 @@ def create_app(frontend: Path, backend_port: int, logger: logging.Logger) -> web
     app.on_cleanup.append(close_session)
     app.router.add_route("*", "/{tail:.*}", dispatch)
     return app
+
+
+async def run_account_helper(config: Config, request: dict, *, timeout: float = 60.0) -> dict:
+    """Run account.cjs with the official Node; the request (with password) goes over stdin."""
+    runtime = config.runtime.resolve(strict=True)
+    script = (config.base / "runtime/account.cjs").resolve(strict=True)
+    if not script.is_file() or not script.is_relative_to(config.base):
+        raise ValueError("Account helper is unavailable")
+    application = runtime / "app"
+    options = {"start_new_session": True} if os.name == "posix" else {}
+    process = await asyncio.create_subprocess_exec(
+        str(config.node_launcher()), str(script), str(application), str(application / "data/database.sqlite"),
+        cwd=application, env=config.environment(), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL, **options)
+    try:
+        output, _ = await asyncio.wait_for(process.communicate(json.dumps(request).encode("utf-8")), timeout)
+    finally:
+        if process.returncode is None:
+            process.kill()
+            await process.wait()
+    lines = output.decode("utf-8", "replace").strip().splitlines()
+    result = json.loads(lines[-1]) if lines else {}
+    return result if isinstance(result, dict) else {}
+
+
+async def register_administrator(config: Config, username: str, password: str, code: str) -> str:
+    """Create the first administrator through the official API on the loopback backend."""
+    url = f"http://127.0.0.1:{config.backend_port}/user/register"
+    async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=30), trust_env=False,
+                                     cookie_jar=aiohttp.DummyCookieJar()) as session:
+        async with session.post(url, json={"username": username, "password": password, "registerCode": code},
+                                allow_redirects=False) as response:
+            try:
+                body = await response.json(content_type=None)
+            except (ValueError, aiohttp.ContentTypeError):
+                body = {}
+    if isinstance(body, dict) and body.get("success") is True:
+        return "ready"
+    if isinstance(body, dict) and body.get("message") == "用户名已存在":
+        return "account_username_taken"
+    return "account_apply_failed"
+
+
+async def apply_account(config: Config, logger: logging.Logger, *, helper=None, register=None) -> str | None:
+    """Apply a pending wizard account. Returns the recorded state, or None when nothing was pending."""
+    helper = helper or (lambda request: run_account_helper(config, request))
+    register = register or (lambda username, password, code: register_administrator(config, username, password, code))
+    try:
+        pending = account.take_request(config.var)
+    except account.AccountError:
+        account.record_status(config.var, "account_apply_failed")
+        logger.error("account_request_unreadable")
+        return "account_apply_failed"
+    if pending is None:
+        return None
+    username, password = pending
+    state = "account_apply_failed"
+    try:
+        found = await helper({"action": "inspect"})
+        administrators = found.get("administrators") if found.get("ok") else None
+        if not isinstance(administrators, list):
+            raise ValueError("inspect_failed")
+        if not administrators:
+            code = found.get("adminCode")
+            state = await register(username, password, code if isinstance(code, str) and code else "230713")
+            if state == "ready":
+                # Defence in depth behind the gateway block: upstream sign-up itself is closed.
+                closed = await helper({"action": "close_registration"})
+                if not closed.get("ok"):
+                    logger.error("account_close_registration_failed")
+        else:
+            target = username if username in administrators else (
+                administrators[0] if len(administrators) == 1 else None)
+            if target is None:
+                state = "account_admin_ambiguous"
+            else:
+                result = await helper({"action": "update", "target": target,
+                                       "username": username, "password": password})
+                state = "ready" if result.get("ok") else (
+                    "account_username_taken" if result.get("error") == "username_taken" else "account_apply_failed")
+    except asyncio.CancelledError:
+        account.record_status(config.var, "account_apply_failed")
+        raise
+    except Exception:
+        state = "account_apply_failed"
+    finally:
+        password = None
+    account.record_status(config.var, state)
+    logger.info("account_ready" if state == "ready" else "account_failed:" + state)
+    return state
+
+
+async def watch_account_requests(config: Config, logger: logging.Logger, interval: float = ACCOUNT_POLL_INTERVAL):
+    """Settings-wizard changes arrive while the service runs; apply them without a restart."""
+    while True:
+        await asyncio.sleep(interval)
+        try:
+            if os.path.lexists(account.request_path(config.var)):
+                await apply_account(config, logger)
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            logger.error("account_watch_failed")
 
 
 def _write_shutdown(config: Config, backend, clean: bool) -> None:
@@ -598,7 +747,7 @@ async def run_service(config: Config, *, spawn_backend=None, listener_check=linu
     """
     logger = safe_logger(config.var)
     backend = None
-    backend_wait = stop_wait = None
+    backend_wait = stop_wait = account_watch = None
     runner = None
     frontend_clean = True
     result = 0
@@ -639,7 +788,18 @@ async def run_service(config: Config, *, spawn_backend=None, listener_check=linu
         frontend = config.frontend.resolve(strict=True)
         if not frontend.is_relative_to(config.runtime.resolve(strict=True)):
             raise ValueError("Static frontend escapes runtime")
-        app = create_app(frontend, config.backend_port, logger)
+        try:
+            await asyncio.wait_for(apply_account(config, logger), timeout=ACCOUNT_APPLY_TIMEOUT)
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            # An account problem must never keep the service (and the settings page fix) from starting.
+            logger.error("account_apply_failed_at_start")
+            try:
+                account.record_status(config.var, "account_apply_failed")
+            except Exception:
+                pass
+        app = create_app(frontend, config.backend_port, logger, config.var)
         silent = logging.Logger("CloudSaver.native.http")
         silent.disabled = True
         runner_shutdown, site_shutdown = _frontend_shutdown_options()
@@ -651,6 +811,7 @@ async def run_service(config: Config, *, spawn_backend=None, listener_check=linu
         if ready_callback is not None:
             ready_callback()
         stop_wait = asyncio.create_task(stop.wait())
+        account_watch = asyncio.create_task(watch_account_requests(config, logger))
         done, _ = await asyncio.wait((backend_wait, stop_wait), return_when=asyncio.FIRST_COMPLETED)
         if backend_wait in done and not stop.is_set():
             logger.error("backend_exited")
@@ -664,9 +825,10 @@ async def run_service(config: Config, *, spawn_backend=None, listener_check=linu
         result = 1
     finally:
         try:
-            if stop_wait is not None:
-                stop_wait.cancel()
-                await asyncio.gather(stop_wait, return_exceptions=True)
+            for task in (stop_wait, account_watch):
+                if task is not None:
+                    task.cancel()
+                    await asyncio.gather(task, return_exceptions=True)
             if runner is not None:
                 try:
                     await runner.cleanup()

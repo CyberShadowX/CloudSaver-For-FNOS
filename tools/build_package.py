@@ -1,8 +1,10 @@
-"""Build the signed native FPK from an explicit, configuration-free source allowlist.
+"""Build the signed native FPKs (x86 and arm) from an explicit, configuration-free allowlist.
 
 The package runs as the dedicated fnOS package user (``run-as=package``). Its only
 third-party Python code is the pinned pure-Python aiohttp stack listed in
-``vendor/python-wheels.json``; every wheel is verified by SHA-256 before use.
+``vendor/python-wheels.json``; every wheel is verified by SHA-256 before use. The
+official CloudSaver program is not redistributed: each FPK only declares the pinned
+image for its CPU in ``upstream.json`` and the installing device downloads it.
 fnpack's own output is published unchanged because it carries the developer signature.
 """
 from __future__ import annotations
@@ -21,7 +23,7 @@ import urllib.request
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
-VERSION = "1.0.5"
+VERSION = "1.1.0"
 # Keep the installed identity stable so upgrades retain the existing account and data.
 APP_ID = "CloudSaver"
 DISPLAY_NAME = "CloudSaver"
@@ -35,25 +37,64 @@ FNPACK_SHA256 = {
 }
 SOURCES = (
     "runtime/supervisor.py", "runtime/loopback.cjs", "runtime/branding.js", "runtime/lifecycle.py",
+    "runtime/account.py", "runtime/account.cjs",
     "tools/setup_runtime.py", "tools/fetch_image.py", "tools/extract_runtime.py",
-    "tools/config_integrity.py", "tools/snapshot_state.py", "upstream.json", "LICENSE",
+    "tools/config_integrity.py", "tools/snapshot_state.py", "LICENSE",
     "docs/USER_GUIDE.md", "THIRD_PARTY_NOTICES.md",
 )
+PLATFORMS = ("x86", "arm")
+# Same rules as runtime/account.py, enforced first by the App Center form.
+USERNAME_PATTERN = r"^[A-Za-z0-9_.@-]{3,20}$"
+PASSWORD_PATTERN = r"^[\x21-\x7e]{6,64}$"
 WHEEL_MANIFEST = "vendor/python-wheels.json"
 VENDOR_PREFIX = "vendor/python/"
 LIFECYCLE = '"${TRIM_APPDEST}/runtime/lifecycle.py"'
 DESCRIPTION = (
     "CloudSaver 是可自行部署的网盘资源搜索与转存工具：聚合 Telegram 等订阅源，支持关键词搜索、"
     "分享链接解析，并可转存到 115 网盘、夸克网盘、天翼网盘、123 云盘等。"
-    "本应用为飞牛原生封装：首次安装联网下载固定版本的官方程序（约 70 MB，逐层校验摘要），"
-    "运行不依赖 Docker，服务以应用专用低权限账户运行。"
-    "首次打开请点「注册/重置」：第一个管理员使用注册码 230713，其他用户默认 9527（管理员可修改）。"
-    "搜索依赖 Telegram 公开频道，国内网络需在「系统设置 → 代理设置」填写代理。"
+    "不需要注册码：安装时在向导中设置登录用户名和密码，装好打开即可登录；忘记密码可在「应用设置」中重设。"
+    "首次安装联网获取固定版本的官方程序（CloudSaver 0.9.3，约 70 MB，自动选择最快的下载源并逐层校验）；"
+    "运行不依赖 Docker，以应用专用低权限账户运行。"
+    "提供 x86 与 ARM 版本。搜索依赖 Telegram 公开频道，国内网络需在 CloudSaver「系统设置 → 代理设置」填写代理。"
 )
 CHANGELOG = (
-    "登录页和安装向导直接显示注册码：第一个管理员用 230713，其他用户默认 9527；"
-    "商店介绍补充注册与代理说明；端口、下载校验失败等情况的提示更准确。"
+    "取消注册码：安装时直接设置登录用户名和密码，忘记密码可在「应用设置」中重设；"
+    "安装时并行测速、自动选用最快的下载源并在失败时重试，不再卡在 Docker Hub 超时；新增 ARM 版本。"
+    "已安装用户升级后原账号和数据保持不变。"
 )
+INSTALL_WIZARD = [
+    {"stepTitle": "设置登录账号", "items": [
+        {"type": "tips", "helpText":
+         "CloudSaver 不需要注册码。请设置打开 CloudSaver 时使用的管理员用户名和密码，"
+         "之后可随时在「应用中心 → CloudSaver → 设置」中修改。"},
+        {"type": "text", "field": "wizard_username", "label": "登录用户名", "initValue": "admin",
+         "rules": [{"required": True, "message": "请输入登录用户名"},
+                   {"pattern": USERNAME_PATTERN, "message": "3–20 位英文字母、数字或 _ . @ -"}]},
+        {"type": "password", "field": "wizard_password", "label": "登录密码",
+         "rules": [{"required": True, "message": "请输入登录密码"},
+                   {"pattern": PASSWORD_PATTERN, "message": "6–64 位，不能包含空格或中文"}]},
+    ]},
+    {"stepTitle": "安装说明", "items": [
+        {"type": "tips", "helpText":
+         "首次安装需要联网获取 CloudSaver 0.9.3 官方程序（约 70 MB）：自动选用最快的下载源（Docker Hub 或国内镜像），"
+         "内容按固定摘要逐层校验，通常 1–3 分钟。默认网页端口 8008。安装包不含任何个人频道、账号或网盘配置。"},
+        {"type": "tips", "helpText":
+         "搜索依赖 Telegram 公开频道，国内网络请在 CloudSaver「系统设置 → 代理设置」填写可用代理。"},
+    ]},
+]
+CONFIG_WIZARD = [
+    {"stepTitle": "重设登录账号", "items": [
+        {"type": "tips", "helpText":
+         "提交后立即生效，无需重启。填写管理员用户名和新密码即可重设密码；"
+         "只有一个管理员时，填写新的用户名会同时修改用户名。"},
+        {"type": "text", "field": "wizard_username", "label": "登录用户名",
+         "rules": [{"required": True, "message": "请输入登录用户名"},
+                   {"pattern": USERNAME_PATTERN, "message": "3–20 位英文字母、数字或 _ . @ -"}]},
+        {"type": "password", "field": "wizard_password", "label": "新密码",
+         "rules": [{"required": True, "message": "请输入新密码"},
+                   {"pattern": PASSWORD_PATTERN, "message": "6–64 位，不能包含空格或中文"}]},
+    ]},
+]
 LEGACY_MESSAGE = ("检测到 CloudSaver 1.0.3 及更早版本留下的 root 目录，需先在 NAS 上以管理员身份执行一次迁移，"
                   "再安装本版本。迁移命令见 https://github.com/CyberShadowX/CloudSaver-For-FNOS#从-103-及更早版本升级")
 PYTHON_MESSAGE = "CloudSaver 需要系统自带的 Python 3.11 或更高版本，请先升级飞牛 fnOS。"
@@ -178,6 +219,8 @@ def hooks() -> dict[str, str]:
         "! python3 -c 'import sys; raise SystemExit(sys.version_info < (3, 11))'; then\n"
         f"  echo '{PYTHON_MESSAGE}' > \"${{TRIM_TEMP_LOGFILE:-/dev/null}}\"\n  exit 1\nfi\n")
     run = "#!/bin/sh\nset -eu\numask 077\nexec python3 " + LIFECYCLE + " ACTION\n"
+    install = ("#!/bin/sh\nset -eu\numask 077\npython3 " + LIFECYCLE + " prepare\n"
+               "exec python3 " + LIFECYCLE + " account\n")
     # upgrade_init runs before the new program replaces the old one, so it must not
     # call into TRIM_APPDEST. It only refuses the un-migrated 1.0.1-1.0.3 root layout.
     upgrade_init = (
@@ -192,19 +235,36 @@ def hooks() -> dict[str, str]:
     return {
         "main": run.replace("ACTION", '"$@"'),
         "install_init": "#!/bin/sh\nset -u\n" + python_check + "exit 0\n",
-        "install_callback": run.replace("ACTION", "prepare"),
+        "install_callback": install,
         "upgrade_init": upgrade_init,
         "upgrade_callback": run.replace("ACTION", "upgrade"),
         "uninstall_init": run.replace("ACTION", "stop"),
         "uninstall_callback": "#!/bin/sh\nexit 0\n",
         "config_init": "#!/bin/sh\nexit 0\n",
-        "config_callback": "#!/bin/sh\nexit 0\n",
+        "config_callback": run.replace("ACTION", "account"),
     }
 
 
-def stage_package(stage: Path, wheel_cache: Path) -> dict[str, bytes]:
+def platform_metadata(platform: str) -> dict:
+    """Flatten upstream.json for one fnOS platform; this is what the package installs."""
+    document = json.loads((ROOT / "upstream.json").read_text(encoding="utf-8"))
+    selected = document.get("platforms", {}).get(platform)
+    if platform not in PLATFORMS or not isinstance(selected, dict):
+        raise ValueError("Unsupported fnOS platform: " + platform)
+    metadata = {key: value for key, value in document.items() if key != "platforms"}
+    metadata.update(selected)
+    metadata.update(platform=platform, upstream_program_bundled_in_fpk=False)
+    for field in ("architecture", "image_id", "loader"):
+        if field not in metadata:
+            raise ValueError("upstream.json is missing " + field + " for " + platform)
+    return metadata
+
+
+def stage_package(stage: Path, wheel_cache: Path, platform: str = "x86") -> dict[str, bytes]:
     """Write the fnpack project and return the exact expected app payload."""
-    payload = {}
+    metadata = platform_metadata(platform)
+    payload = {"upstream.json": (json.dumps(metadata, ensure_ascii=False, sort_keys=True, indent=2)
+                                 + "\n").encode("utf-8")}
     for relative in SOURCES:
         source = ROOT / relative
         reject_links(source)
@@ -226,7 +286,7 @@ def stage_package(stage: Path, wheel_cache: Path) -> dict[str, bytes]:
     save(stage / "ICON_256.PNG", (ROOT / "assets/icon_256.png").read_bytes())
     save(stage / "LICENSE", (ROOT / "LICENSE").read_bytes())
     manifest = {"appname": APP_ID, "version": VERSION, "display_name": DISPLAY_NAME,
-                "desc": DESCRIPTION, "platform": "x86", "source": "thirdparty",
+                "desc": DESCRIPTION, "platform": platform, "source": "thirdparty",
                 "maintainer": "CyberShadowX", "distributor": "CyberShadowX",
                 "maintainer_url": "https://github.com/CyberShadowX/CloudSaver-For-FNOS",
                 "os_min_version": OS_MIN_VERSION, "ctl_stop": "true", "desktop_uidir": "ui",
@@ -235,13 +295,8 @@ def stage_package(stage: Path, wheel_cache: Path) -> dict[str, bytes]:
     save(stage / "manifest", "".join(key + "=" + value + "\n" for key, value in manifest.items()))
     save(stage / "config/privilege", {"defaults": {"run-as": "package"}, "username": APP_ID, "groupname": APP_ID})
     save(stage / "config/resource", {})
-    save(stage / "wizard/install", [{"stepTitle": "安装说明", "items": [{"type": "tips", "helpText":
-        "首次安装需要联网下载 CloudSaver 0.9.3 官方程序（约 70 MB），优先使用 Docker Hub，无法访问时自动改用国内镜像，"
-        "内容均按固定摘要校验。下载需要 1–5 分钟，请耐心等待。默认网页端口 8008。安装包不含任何个人频道、账号或网盘配置。"},
-        {"type": "tips", "helpText":
-        "首次打开 CloudSaver 请点「注册/重置」创建账号：第一个管理员使用注册码 230713（创建后自动失效）；"
-        "其他用户使用普通注册码，默认 9527，管理员可在「系统设置 → 注册码设置」修改或关闭注册。"
-        "搜索依赖 Telegram 公开频道，国内网络请在「系统设置 → 代理设置」填写可用代理。"}]}])
+    save(stage / "wizard/install", INSTALL_WIZARD)
+    save(stage / "wizard/config", CONFIG_WIZARD)
     for name, script in hooks().items():
         save(stage / "cmd" / name, script)
     return payload
@@ -252,7 +307,7 @@ def verify_fpk(path: Path, expected_payload: dict[str, bytes], *, signed: bool) 
     outer = archive_files(path.read_bytes())
     signature_files = {"META-INF/signature.json", "META-INF/checksums.json", "META-INF/developer.crt"}
     expected_outer = {"manifest", "app.tgz", "ICON.PNG", "ICON_256.PNG", "LICENSE",
-                      "config/privilege", "config/resource", "wizard/install"}
+                      "config/privilege", "config/resource", "wizard/install", "wizard/config"}
     expected_outer |= {"cmd/" + name for name in hooks()}
     present_signature = set(outer) & signature_files
     if signed and present_signature != signature_files:
@@ -274,9 +329,14 @@ def verify_fpk(path: Path, expected_payload: dict[str, bytes], *, signed: bool) 
     if not match or hashlib.md5(outer["app.tgz"]).hexdigest() != match[1]:
         raise ValueError("fnpack checksum verification failed")
     gzip.decompress(path.read_bytes())  # App Center requires a gzip outer archive.
-    return {"file": path.name, "version": VERSION, "size": path.stat().st_size,
-            "sha256": digest(path), "signed": signed, "run_as": "package",
-            "official_program_bundled": False, "personal_configuration_bundled": False,
+    platform = re.search(r"(?m)^platform\s*=\s*(\S+)\s*$", manifest)
+    metadata = json.loads(application["upstream.json"])
+    if not platform or platform[1] != metadata["platform"] or metadata["upstream_program_bundled_in_fpk"]:
+        raise ValueError("FPK platform declaration is inconsistent")
+    return {"file": path.name, "version": VERSION, "platform": metadata["platform"],
+            "size": path.stat().st_size, "sha256": digest(path), "signed": signed, "run_as": "package",
+            "official_program_bundled": False, "official_image_id": metadata["image_id"],
+            "personal_configuration_bundled": False,
             "vendored_wheels": [{key: item[key] for key in ("name", "version", "license", "sha256")}
                                 for item in wheel_manifest()],
             "files": [{"path": name, "size": len(value), "sha256": hashlib.sha256(value).hexdigest()}
@@ -285,42 +345,49 @@ def verify_fpk(path: Path, expected_payload: dict[str, bytes], *, signed: bool) 
 
 
 def build(fnpack: Path, output: Path, *, key: Path | None = None, cert: Path | None = None,
-          nosign: bool = False, wheel_cache: Path | None = None) -> dict:
+          nosign: bool = False, wheel_cache: Path | None = None, platforms=PLATFORMS) -> dict:
     if nosign and (key or cert):
         raise ValueError("Signing material given together with --nosign")
+    if not platforms or any(item not in PLATFORMS for item in platforms) or len(set(platforms)) != len(platforms):
+        raise ValueError("Unsupported platform selection")
     fnpack, output = fnpack.absolute(), output.absolute()
     reject_links(fnpack); reject_links(output)
     if digest(fnpack) not in FNPACK_SHA256:
         raise ValueError("The fnpack binary differs from the pinned 1.3.4 release")
     output.mkdir(parents=True, exist_ok=True)
     suffix = "" if not nosign else "-unsigned-test"
-    final = output / f"{PACKAGE_BASENAME}-{VERSION}-x86{suffix}.fpk"
-    if final.exists():
+    finals = {item: output / f"{PACKAGE_BASENAME}-{VERSION}-{item}{suffix}.fpk" for item in platforms}
+    if any(path.exists() for path in finals.values()):
         raise ValueError("Refusing to overwrite an existing release artifact")
     work = ROOT / "build"
     work.mkdir(exist_ok=True)
     reject_links(work)
-    stage = Path(tempfile.mkdtemp(prefix="native-fpk-", dir=work))
-    payload = stage_package(stage, (wheel_cache or ROOT / "work/wheels").absolute())
-    command = [str(fnpack), "build", "--directory", str(stage)]
-    if nosign:
-        command.append("--nosign")
-    else:
-        for flag, value in (("--key", key), ("--cert", cert)):
-            if value is not None:
-                command += [flag, str(Path(value).absolute())]
-    subprocess.run(command, cwd=stage, check=True)
-    generated = stage / (APP_ID + ".fpk")
-    inventory = verify_fpk(generated, payload, signed=not nosign)
-    inventory["file"] = final.name
-    with generated.open("rb") as source, final.open("xb") as target:
-        while block := source.read(1024 * 1024):
-            target.write(block)
-    if digest(final) != inventory["sha256"]:
-        raise ValueError("Published FPK differs from the verified build output")
-    save(output / "build-inventory.json", inventory)
-    save(output / "SHA256SUMS.txt", inventory["sha256"] + "  " + final.name + "\n")
-    return inventory
+    packages = []
+    for item in platforms:
+        stage = Path(tempfile.mkdtemp(prefix=f"native-fpk-{item}-", dir=work))
+        payload = stage_package(stage, (wheel_cache or ROOT / "work/wheels").absolute(), item)
+        command = [str(fnpack), "build", "--directory", str(stage)]
+        if nosign:
+            command.append("--nosign")
+        else:
+            for flag, value in (("--key", key), ("--cert", cert)):
+                if value is not None:
+                    command += [flag, str(Path(value).absolute())]
+        subprocess.run(command, cwd=stage, check=True)
+        generated = stage / (APP_ID + ".fpk")
+        inventory = verify_fpk(generated, payload, signed=not nosign)
+        final = finals[item]
+        inventory["file"] = final.name
+        with generated.open("rb") as source, final.open("xb") as target:
+            while block := source.read(1024 * 1024):
+                target.write(block)
+        if digest(final) != inventory["sha256"]:
+            raise ValueError("Published FPK differs from the verified build output")
+        packages.append(inventory)
+    result = {"version": VERSION, "packages": packages}
+    save(output / "build-inventory.json", result)
+    save(output / "SHA256SUMS.txt", "".join(item["sha256"] + "  " + item["file"] + "\n" for item in packages))
+    return result
 
 
 if __name__ == "__main__":
@@ -331,8 +398,11 @@ if __name__ == "__main__":
     parser.add_argument("--cert", type=Path, help="developer certificate (default: fnpack's imported certificate)")
     parser.add_argument("--nosign", action="store_true", help="local testing only; cannot be published")
     parser.add_argument("--wheel-cache", type=Path, help="directory caching the pinned wheels")
+    parser.add_argument("--platform", action="append", choices=PLATFORMS,
+                        help="build only this fnOS platform (repeatable; default: x86 and arm)")
     arguments = parser.parse_args()
     result = build(arguments.fnpack, arguments.output, key=arguments.key, cert=arguments.cert,
-                   nosign=arguments.nosign, wheel_cache=arguments.wheel_cache)
-    print(json.dumps({key: value for key, value in result.items() if key not in ("files", "vendored_wheels")},
-                     indent=2))
+                   nosign=arguments.nosign, wheel_cache=arguments.wheel_cache,
+                   platforms=tuple(arguments.platform or PLATFORMS))
+    print(json.dumps([{key: value for key, value in item.items() if key not in ("files", "vendored_wheels")}
+                      for item in result["packages"]], indent=2))

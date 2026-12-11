@@ -32,9 +32,20 @@ MESSAGES = {
     "service_start_timed_out": "CloudSaver 服务在 120 秒内未就绪，已停止。请稍后在应用中心重试。",
     "service_still_stopping_no_forced_kill": "CloudSaver 仍在保存数据并停止，请稍后再试。",
     "python_too_old": "系统 Python 版本过低（需要 3.11 及以上），请升级飞牛 fnOS 后重试。",
+    "invalid_account_username": "登录用户名需为 3–20 位英文字母、数字或 _ . @ -，请重新填写。",
+    "invalid_account_password": "登录密码需为 6–64 位，不能包含空格或中文，请重新填写。",
 }
 DOWNLOAD_PREFIXES = ("http_", "download_", "authentication_", "redirect_", "image_fetch", "registry_",
                      "invalid_authentication", "all_registry_sources_failed")
+
+
+def account_module():
+    """account.py sits beside this file; hooks run this file directly."""
+    folder = str(Path(__file__).resolve().parent)
+    if folder not in sys.path:
+        sys.path.insert(0, folder)
+    import account
+    return account
 
 
 def python_environment(base: Path) -> dict:
@@ -199,6 +210,9 @@ def start(base: Path, var: Path, account, record_path: Path, port: int, backend_
     if receipt.exists():
         receipt.unlink()
     environment = os.environ.copy()
+    # fnOS keeps wizard values (including the login password) in hook environments.
+    for key in account_module().wizard_environment_keys(environment):
+        environment.pop(key)
     environment.update(HOME=str(var / "home"), USER=account.pw_name, LOGNAME=account.pw_name,
                        TMPDIR=str(var / "tmp"), PATH=str(var / "bin") + ":/usr/bin:/bin",
                        **python_environment(base))
@@ -268,7 +282,7 @@ def stop(base: Path, var: Path, account, record_path: Path) -> None:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=("start", "stop", "status", "prepare", "upgrade"))
+    parser.add_argument("action", choices=("start", "stop", "status", "prepare", "upgrade", "account"))
     parser.add_argument("--base", type=Path, default=os.environ.get("TRIM_APPDEST"))
     parser.add_argument("--var", type=Path, default=os.environ.get("TRIM_PKGVAR"))
     parser.add_argument("--user", default=os.environ.get("TRIM_USERNAME", "CloudSaver"))
@@ -304,6 +318,9 @@ def main(argv: list[str] | None = None) -> int:
                 return 0 if record and matches(record, base, var, account.pw_uid) and reachable(record["port"]) and owns_port(record["pid"], record["port"]) else 3
             if args.action == "stop":
                 stop(base, var, account, record_path)
+            elif args.action == "account":
+                # install_callback / config_callback: the running service applies it (see supervisor.py).
+                account_module().save_request(var, os.environ)
             elif args.action in ("prepare", "upgrade"):
                 sys.path.insert(0, str(base / "tools"))
                 from setup_runtime import setup

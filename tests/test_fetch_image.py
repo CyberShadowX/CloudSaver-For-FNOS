@@ -502,6 +502,32 @@ class FetchImageTests(unittest.TestCase):
             self.assert_error("all_registry_sources_failed", arguments, limits=fetch.Limits(max_seconds=1))
         self.assertFalse(data["http"].calls)
 
+    def test_probe_starts_with_the_fastest_verified_source_and_keeps_failed_ones_last(self):
+        arguments, data = self.fixture()
+        def network_error():
+            raise urllib.error.URLError("timed out")
+        data["http"].routes[data["auth_url"]] = network_error
+        slow, fast = fetch.Source("slow", "slow.example"), fetch.Source("fast", "fast.example")
+        self.mirror_routes(data, "slow.example")
+        self.mirror_routes(data, "fast.example")
+        timings = {"slow": 3.0, "fast": 1.0, "docker-hub": None}
+        with mock.patch.object(fetch, "_probe", side_effect=lambda source, *_: timings[source.name]):
+            order = fetch.rank_sources((fetch.DOCKER_HUB, slow, fast), REPOSITORY, arguments["manifest_digest"])
+        self.assertEqual([source.name for source in order], ["fast", "slow", "docker-hub"])
+        arguments["sources"] = (fetch.DOCKER_HUB, slow, fast)
+        receipt = self.run_fetch({**arguments, "probe": True})
+        # Real probe: Docker Hub is unreachable, so the download never waits on it.
+        self.assertIn(receipt["source"], ("slow", "fast"))
+        self.assertEqual(receipt["failed_sources"], [])
+
+    def test_probe_rejects_a_source_serving_a_different_manifest(self):
+        arguments, data = self.fixture()
+        bad = fetch.Source("bad", "bad.example")
+        data["http"].add(f"https://bad.example/v2/{REPOSITORY}/manifests/" + arguments["manifest_digest"],
+                         b'{"schemaVersion": 2}')
+        self.assertIsNone(fetch._probe(bad, REPOSITORY, arguments["manifest_digest"], data["http"]))
+        self.assertIsNotNone(fetch._probe(fetch.DOCKER_HUB, REPOSITORY, arguments["manifest_digest"], data["http"]))
+
     def test_default_sources_are_docker_hub_first_then_fixed_mirrors(self):
         self.assertEqual([source.host for source in fetch.REGISTRY_SOURCES],
                          ["registry-1.docker.io", "docker.1ms.run", "docker.1panel.live"])

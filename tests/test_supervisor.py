@@ -410,10 +410,11 @@ global.document={
   if (selector === 'img.logo__image, img.login__logo') return images;
   if (selector === 'h1.login__title') return logins;
   if (selector === 'a.github-link') return links;
+  if (['#pane-login form', '#tab-register, #pane-register', '.van-tab'].includes(selector)) return [];
   throw new Error('Unexpected broad selector');
  },
  querySelector(selector) {
-  if (selector === '#pane-login form' || selector === '#pane-register form') return null;
+  if (selector === 'form.login__form') return null;
   assert.equal(selector,'title'); return title;
  },
  get title() { return title.textContent; },
@@ -496,29 +497,53 @@ console.log(JSON.stringify({fixedBrands:true,resourcePreserved:true,remountHandl
         })
 
     @unittest.skipUnless(shutil.which("node"), "Requires Node.js")
-    def test_branding_adds_registration_hints_once_as_plain_text(self):
+    def test_branding_hides_sign_up_and_explains_wizard_account_as_plain_text(self):
         script = r"""const assert = require('node:assert/strict');
 const makeForm = () => ({children:[], firstChild:null,
- querySelector(selector) { assert.equal(selector, ':scope > .cloudsaver-register-hint');
-  return this.children.find(c => c.className === 'cloudsaver-register-hint') || null; },
+ querySelector(selector) { assert.equal(selector, ':scope > .cloudsaver-login-hint');
+  return this.children.find(c => c.className === 'cloudsaver-login-hint') || null; },
  insertBefore(node, before) { assert.equal(before, this.firstChild); this.children.unshift(node); this.firstChild = node; }});
-const forms = {'#pane-login form': makeForm(), '#pane-register form': makeForm()};
-let tick;
+const tab = (text) => ({textContent: text, style: {}});
+const desktopLogin = makeForm(), mobileLogin = makeForm();
+const desktopTabs = [tab(''), tab('')], mobileTabs = [tab('登录'), tab(' 注册 ')];
+const line = {style: {}};
+mobileTabs[1].parentElement = {querySelector(selector) { assert.equal(selector, '.van-tabs__line'); return line; }};
+let mobile = false, tick, fetches = 0, status = {state: 'account_username_taken', message: '该用户名已被其他账号使用。'};
 global.MutationObserver = class { disconnect() {} observe() {} };
+global.fetch = (url, options) => {
+ fetches++; assert.equal(url, '/_CloudSaver/account'); assert.equal(options.cache, 'no-store');
+ return Promise.resolve({ok: true, json: () => Promise.resolve(status)});
+};
 global.document = {
  createElement(tag) { assert.equal(tag, 'p'); return {style:{}, set innerHTML(v) { throw new Error('innerHTML used'); }}; },
- querySelectorAll() { return []; },
- querySelector(selector) { return selector in forms ? forms[selector] : null; },
+ querySelectorAll(selector) {
+  if (selector === '#pane-login form') return mobile ? [] : [desktopLogin];
+  if (selector === '#tab-register, #pane-register') return mobile ? [] : desktopTabs;
+  if (selector === '.van-tab') return mobile ? mobileTabs : [];
+  return [];
+ },
+ querySelector(selector) { return selector === 'form.login__form' && mobile ? mobileLogin : null; },
  title: 'CloudSaver',
 };
-global.window = {setInterval(callback) { tick = callback; return 1; }};
+global.window = {setInterval(callback) { tick = callback; return 1; }, setTimeout() { return 1; }};
 require(process.argv[1]);
 tick(); tick();
-const login = forms['#pane-login form'].children, register = forms['#pane-register form'].children;
-assert.equal(login.length, 1); assert.equal(register.length, 1);
-assert.match(login[0].textContent, /注册\/重置/); assert.match(login[0].textContent, /230713/);
-assert.match(register[0].textContent, /230713/); assert.match(register[0].textContent, /9527/);
-console.log('ok');
+assert.equal(desktopLogin.children.length, 1);
+assert.match(desktopLogin.children[0].textContent, /安装向导/);
+assert.doesNotMatch(desktopLogin.children[0].textContent, /注册码|230713|9527/);
+assert.ok(desktopTabs.every(item => item.style.display === 'none'));
+setImmediate(() => {
+ tick();
+ assert.equal(fetches, 1);
+ assert.match(desktopLogin.children[0].textContent, /^该用户名已被其他账号使用。/);
+ assert.equal(desktopLogin.children[0].style.color, '#e6a23c');
+ mobile = true; tick(); tick();
+ assert.equal(mobileLogin.children.length, 1);
+ assert.equal(mobileTabs[0].style.display, undefined);
+ assert.equal(mobileTabs[1].style.display, 'none');
+ assert.equal(line.style.display, 'none');
+ console.log('ok');
+});
 """
         result = subprocess.run([shutil.which("node"), "-e", script, str(ROOT / "runtime/branding.js")],
                                 text=True, capture_output=True, timeout=10)

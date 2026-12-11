@@ -51,6 +51,14 @@ class FpkFormatTests(unittest.TestCase):
         (root / "vendor/python-wheels.json").write_text(json.dumps(declaration), encoding="utf-8")
         fnpack = root / "fnpack.exe"
         fnpack.write_bytes(b"synthetic fnpack executable")
+        platforms = {}
+        for platform, architecture, loader in (("x86", "amd64", "lib/ld-musl-x86_64.so.1"),
+                                               ("arm", "arm64", "lib/ld-musl-aarch64.so.1")):
+            platforms[platform] = {"architecture": architecture, "image_id": "sha256:" + architecture[0] * 64,
+                                   "loader": loader}
+        (root / "upstream.json").write_text(json.dumps({
+            "application": "CloudSaver", "version": "0.9.3", "repository": "jiangrui1994/cloudsaver",
+            "manifest_digest": "sha256:" + "c" * 64, "platforms": platforms}), encoding="utf-8")
         return root, cache, fnpack
 
     def fake_fnpack(self, expected_flags):
@@ -87,9 +95,27 @@ class FpkFormatTests(unittest.TestCase):
 
     def test_signed_package_runs_as_package_user_with_vendored_python(self):
         key, cert = self.root / "developer.key", self.root / "developer.crt"
-        root, inventory = self.build(key=key, cert=cert,
-                                     expected_flags=["--key", str(key.absolute()), "--cert", str(cert.absolute())])
-        package_name = f"CloudSaver-{build_package.VERSION}-x86.fpk"
+        root, result = self.build(key=key, cert=cert,
+                                  expected_flags=["--key", str(key.absolute()), "--cert", str(cert.absolute())])
+        self.assertEqual([item["platform"] for item in result["packages"]], ["x86", "arm"])
+        sums = (root / "output/SHA256SUMS.txt").read_text(encoding="utf-8").splitlines()
+        self.assertEqual(len(sums), 2)
+        for inventory, architecture, loader in zip(result["packages"], ("amd64", "arm64"),
+                                                   ("lib/ld-musl-x86_64.so.1", "lib/ld-musl-aarch64.so.1")):
+            outer = self.check_package(root, inventory)
+            payload = build_package.archive_files(outer["app.tgz"])
+            installed = json.loads(payload["upstream.json"])
+            self.assertEqual(installed["architecture"], architecture)
+            self.assertEqual(installed["loader"], loader)
+            self.assertFalse(installed["upstream_program_bundled_in_fpk"])
+            self.assertNotIn("platforms", installed)
+            self.assertEqual(inventory["official_image_id"], installed["image_id"])
+            self.assertFalse(inventory["official_program_bundled"])
+            self.assertFalse(any(name.startswith("official/") or name.endswith(".tar") for name in payload))
+
+    def check_package(self, root, inventory):
+        platform = inventory["platform"]
+        package_name = f"CloudSaver-{build_package.VERSION}-{platform}.fpk"
         self.assertEqual(inventory["file"], package_name)
         self.assertTrue(inventory["signed"])
         self.assertEqual(inventory["run_as"], "package")
@@ -97,6 +123,15 @@ class FpkFormatTests(unittest.TestCase):
         self.assertIn("META-INF/signature.json", outer)
         manifest = dict(line.split("=", 1) for line in outer["manifest"].decode().splitlines())
         self.assertEqual(manifest["appname"], "CloudSaver")
+        self.assertEqual(manifest["platform"], platform)
+        self.assertNotIn("230713", manifest["desc"])
+        self.assertIn("注册码", manifest["changelog"])
+        for wizard in ("wizard/install", "wizard/config"):
+            fields = {item.get("field"): item for step in json.loads(outer[wizard]) for item in step["items"]}
+            self.assertEqual(fields["wizard_username"]["type"], "text")
+            self.assertEqual(fields["wizard_password"]["type"], "password")
+            for field in ("wizard_username", "wizard_password"):
+                self.assertTrue(any(rule.get("required") for rule in fields[field]["rules"]))
         self.assertEqual(manifest["display_name"], "CloudSaver")
         self.assertEqual(manifest["desktop_applaunchname"], "CloudSaver.Application")
         self.assertEqual(manifest["version"], build_package.VERSION)
@@ -117,6 +152,21 @@ class FpkFormatTests(unittest.TestCase):
             self.assertEqual(payload[f"ui/images/icon_{size}.png"], icon)
         self.assertEqual(inventory["vendored_wheels"][0]["name"], "demo")
         self.assertFalse(any(item["path"].startswith("vendor/") for item in inventory["files"]))
+        return outer
+
+    def test_unknown_platform_and_missing_declaration_are_rejected(self):
+        root, cache, fnpack = self.project()
+        with mock.patch.object(build_package, "ROOT", root), \
+                mock.patch.object(build_package, "FNPACK_SHA256",
+                                  {hashlib.sha256(fnpack.read_bytes()).hexdigest(): "synthetic"}), \
+                mock.patch.object(build_package.subprocess, "run", side_effect=self.fake_fnpack(["--nosign"])):
+            with self.assertRaisesRegex(ValueError, "platform"):
+                build_package.build(fnpack, root / "output", nosign=True, wheel_cache=cache, platforms=("mips",))
+            declaration = json.loads((root / "upstream.json").read_text(encoding="utf-8"))
+            del declaration["platforms"]["arm"]["loader"]
+            (root / "upstream.json").write_text(json.dumps(declaration), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "loader"):
+                build_package.build(fnpack, root / "output", nosign=True, wheel_cache=cache, platforms=("arm",))
 
     def test_hooks_never_use_root_tools_and_upgrade_init_does_not_touch_old_program(self):
         scripts = build_package.hooks()
@@ -129,12 +179,15 @@ class FpkFormatTests(unittest.TestCase):
         self.assertIn("TRIM_TEMP_LOGFILE", scripts["install_init"])
         self.assertIn(" upgrade\n", scripts["upgrade_callback"])
         self.assertIn(" prepare\n", scripts["install_callback"])
+        self.assertTrue(scripts["install_callback"].endswith(" account\n"))
+        self.assertTrue(scripts["config_callback"].endswith(" account\n"))
         self.assertIn(' "$@"\n', scripts["main"])
 
     def test_unsigned_test_build_is_named_so_it_cannot_be_mistaken_for_release(self):
-        root, inventory = self.build(nosign=True, expected_flags=["--nosign"])
-        self.assertFalse(inventory["signed"])
-        self.assertTrue(inventory["file"].endswith("-unsigned-test.fpk"))
+        root, result = self.build(nosign=True, expected_flags=["--nosign"])
+        for inventory in result["packages"]:
+            self.assertFalse(inventory["signed"])
+            self.assertTrue(inventory["file"].endswith("-unsigned-test.fpk"))
         with self.assertRaises(ValueError):
             build_package.build(Path("unused"), root, key=Path("k"), nosign=True)
 
