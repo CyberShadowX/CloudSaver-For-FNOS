@@ -34,7 +34,10 @@ class FpkFormatTests(unittest.TestCase):
         for name in build_package.SOURCES:
             path = root / name
             path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text("Synthetic packaged source: " + name + "\n", encoding="utf-8")
+            if name == "runtime/VERSION":
+                path.write_bytes((build_package.ROOT / name).read_bytes())
+            else:
+                path.write_text("Synthetic packaged source: " + name + "\n", encoding="utf-8")
         (root / "assets").mkdir()
         for size in (64, 256):
             (root / "assets" / f"icon_{size}.png").write_bytes(f"synthetic-png-{size}".encode())
@@ -127,6 +130,7 @@ class FpkFormatTests(unittest.TestCase):
         self.assertNotIn("230713", manifest["desc"])
         self.assertIn("注册码", manifest["changelog"])
         self.assertIn("无公开预览", manifest["changelog"])
+        self.assertIn("普通外链", manifest["changelog"])
         for wizard in ("wizard/install", "wizard/config"):
             fields = {item.get("field"): item for step in json.loads(outer[wizard]) for item in step["items"]}
             self.assertEqual(fields["wizard_username"]["type"], "text")
@@ -143,7 +147,8 @@ class FpkFormatTests(unittest.TestCase):
         self.assertEqual(json.loads(outer["config/privilege"]), {
             "defaults": {"run-as": "package"}, "username": "CloudSaver", "groupname": "CloudSaver"})
         payload = build_package.archive_files(outer["app.tgz"])
-        for module in ("channels.cjs", "channel_assets.py", "channel_view.mjs"):
+        self.assertEqual(payload["runtime/VERSION"].decode("ascii").strip(), manifest["version"])
+        for module in ("channels.cjs", "channel_links.cjs", "channel_assets.py", "channel_view.mjs"):
             self.assertIn("runtime/" + module, payload)
         self.assertEqual(payload["vendor/python/demo/__init__.py"], b"VALUE = 1\n")
         self.assertIn("vendor/python/demo-1.0.dist-info/licenses/LICENSE", payload)

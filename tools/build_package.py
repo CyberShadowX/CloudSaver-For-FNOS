@@ -23,7 +23,9 @@ import urllib.request
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
-VERSION = "1.1.1"
+VERSION = (ROOT / "runtime/VERSION").read_text(encoding="ascii").strip()
+if not re.fullmatch(r"\d+\.\d+\.\d+", VERSION):
+    raise ValueError("Invalid package version")
 # Keep the installed identity stable so upgrades retain the existing account and data.
 APP_ID = "CloudSaver"
 DISPLAY_NAME = "CloudSaver"
@@ -37,7 +39,8 @@ FNPACK_SHA256 = {
 }
 SOURCES = (
     "runtime/supervisor.py", "runtime/loopback.cjs", "runtime/branding.js", "runtime/lifecycle.py",
-    "runtime/channels.cjs", "runtime/channel_assets.py", "runtime/channel_view.mjs",
+    "runtime/VERSION", "runtime/channels.cjs", "runtime/channel_links.cjs",
+    "runtime/channel_assets.py", "runtime/channel_view.mjs",
     "runtime/account.py", "runtime/account.cjs",
     "tools/setup_runtime.py", "tools/fetch_image.py", "tools/extract_runtime.py",
     "tools/config_integrity.py", "tools/snapshot_state.py", "LICENSE",
@@ -59,9 +62,9 @@ DESCRIPTION = (
     "提供 x86 与 ARM 版本。搜索依赖 Telegram 公开频道，国内网络需在 CloudSaver「系统设置 → 代理设置」填写代理。"
 )
 CHANGELOG = (
-    "刷新最新资源后显示全部已启用频道，未识别到链接时可查看公开原帖。"
-    "新增移动云盘和影巢链接识别。频道存在但无公开预览时单独提示，避免误删。"
-    "升级保留账号和配置，登录仍无需注册码。升级后请打开资源搜索并刷新最新资源。"
+    "最新资源列出全部已启用频道，支持直接打开公开帖子正文与按钮中的普通外链。"
+    "外链显示目标域名，与网盘转存分开。频道存在但无公开预览时单独提示，避免误删。"
+    "升级后请重新打开网页并刷新最新资源。沿用原账号和配置，无需注册码。"
 )
 INSTALL_WIZARD = [
     {"stepTitle": "设置登录账号", "items": [

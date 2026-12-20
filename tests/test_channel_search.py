@@ -46,6 +46,13 @@ class ChannelSearchTests(unittest.TestCase):
                     if url != '/sw.js':
                         self.assertIn(hashlib.sha256(script).hexdigest().encode(), result['/sw.js'])
                 self.assertIn(b"fnCS.complete", result["/assets/" + a.STORE])
+                self.assertIn(b"fnCS.remember", result["/assets/" + a.STORE])
+                self.assertIn(b"fnPriorCache:e.fnView!==2||!!r.fnPriorCache", result["/assets/" + a.STORE])
+                self.assertIn(("飞牛 " + a.VERSION).encode(), result["/assets/" + a.HOME])
+                # Both desktop styles and the mobile tab need a component
+                # render boundary so pagination updates the visible children.
+                self.assertEqual(result["/assets/" + a.CARDS].count(b"fnCS.ChannelNotice"), 2)
+                self.assertEqual(result["/assets/" + a.TABS].count(b"fnCS.ChannelNotice"), 1)
                 self.assertIn(b'previewAvailable', result["/assets/" + a.DESKTOP])
                 self.assertIn(b'previewAvailable', result["/assets/" + a.MOBILE])
                 for path, data in files.items():

@@ -3,6 +3,7 @@
 // Adapters for the pinned CloudSaver 0.9.3 modules. Observe only the response
 // already fetched by CloudSaver, with its own proxy, timeout and authorization.
 const {AsyncLocalStorage} = require('node:async_hooks');
+const {extractLinks} = require('./channel_links.cjs');
 const telegram = /^https:\/\/(?:t\.me|telegram\.me)\/s\/?$/i;
 const username = /^[a-zA-Z0-9_]{1,32}$/;
 
@@ -20,21 +21,31 @@ function previewProfile($, id) {
 }
 
 function latestGroup(channel, page, result) {
-  if (result?.list.length || !username.test(channel.id)) return result;
+  if (!username.test(channel.id)) return result;
+  const native = Boolean(result?.list.length);
+  if (native && !page.fnLinks?.size) return result;
   const {id, name, index} = channel;
   const items = page.items;
-  const posts = items.filter(item => /^\d{1,20}$/.test(item.messageId)).slice(0, 20).map(item => ({
-    messageId: String(item.messageId),
-    title: String(item.title || '').replace(/\s+/g, ' ').trim().slice(0, 96),
-  }));
-  const state = items.length ? 'no_links' : page.fnState || 'failed';
+  const posts = [];
+  for (const item of items) {
+    const messageId = String(item.messageId);
+    if (!/^\d{1,20}$/.test(messageId)) continue;
+    const {links, excerpt} = page.fnLinks?.get(messageId) || {};
+    if (native && !links?.length) continue;
+    const title = String(item.title || '').replace(/\s+/g, ' ').trim().slice(0, 96);
+    posts.push({messageId, title, ...(links?.length ? {links} : {}), ...(excerpt ? {excerpt} : {})});
+  }
+  const state = posts.some(post => post.links) ? 'external' :
+    items.length ? 'no_links' : page.fnState || 'failed';
+  const fnChannel = {state, count: items.length, posts};
+  if (native) return posts.length ? {...result, fnChannel} : result;
   const more = Boolean(result?.hasMore && Number(result.nextMessageId) > 1);
   return {
     id, index, list: [], ...result,
     channelInfo: {name, channelLogo: page.channelLogo || '', ...result?.channelInfo,
       channelId: id, channelUrl: 'https://t.me/' + id},
     nextMessageId: more ? result.nextMessageId : '', hasMore: more,
-    fnChannel: {state, count: items.length, posts},
+    fnChannel,
   };
 }
 
@@ -63,7 +74,12 @@ function install(load) {
       const context = requests.getStore();
       const html = response.data;
       if (!context || typeof html !== 'string' || response.status !== 200) return response;
-      const id = String(response.config.url || '').split('?')[0].replace(/^\//, '');
+      const path = String(response.config.url || '');
+      const id = path.split('?')[0].replace(/^\//, '');
+      if (context.search && username.test(id) && !/[?&]q=[^&]/.test(path) && html.includes('data-post=')) {
+        context.html = html;
+        context.id = id;
+      }
       if (html.includes('tgme_page_extra') && !html.includes('data-post=')) {
         context.profile = previewProfile(cheerio.load(html), id);
         context.id = id;
@@ -94,9 +110,13 @@ function install(load) {
 
   const search = Searcher.prototype.searchInWeb;
   Searcher.prototype.searchInWeb = async function (...args) {
-    const context = {};
+    const context = {search: true};
     const result = await requests.run(context, () => search.apply(this, args));
-    if (result.items.length) return result;
+    if (result.items.length) {
+      if (!context.html) return result;
+      const fnLinks = extractLinks(cheerio.load(context.html), context.id, result.items);
+      return fnLinks.size ? {...result, fnLinks} : result;
+    }
     return {...result, fnState: context.profile ? 'limited' : context.empty ? 'empty' : 'failed'};
   };
 

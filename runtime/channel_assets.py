@@ -2,8 +2,13 @@
 from __future__ import annotations
 
 import hashlib
+import re
 from pathlib import Path
 
+VERSION = Path(__file__).with_name('VERSION').read_text(encoding='ascii').strip()
+if not re.fullmatch(r'\d+\.\d+\.\d+', VERSION):
+    raise ValueError("Invalid package version")
+HOME = 'Home-C5J6maPc.js'
 STORE = 'resource-o7PGk_Dx.js'
 CARDS = 'ResourceList-Cd-bX7-g.js'
 TABS = 'ResourceList-Co8tAmBT.js'
@@ -11,6 +16,7 @@ DESKTOP = 'SearchChannelSettings-GDaL753N.js'
 MOBILE = 'Setting-2JLtZ4n0.js'
 HELPER_URL = '/_CloudSaver/channel_view.mjs'
 DIGESTS = {
+    HOME: '6b3d615501c5d7978795db9000c13dd1217da0d306d2a66e31ed88f4afdf4240',
     STORE: 'cf09aa99bfff58cbfe1233a54bc946a72adadd8f6a989ec21eab00d8d69cc912',
     CARDS: '353b484e9ddf3b2415fe0216ce50b06ecef0642fc8d37824e93a2d7a0cbea291',
     TABS: 'c406cc069c51979414d6b50cfcce516cab95f7ba46597ac8391213751ef51109',
@@ -21,9 +27,18 @@ DIGESTS = {
 # Carry the latest-page marker through response mapping and the refresh cache.
 # Untagged empty keyword results stay hidden. Keep the upstream cancel guards.
 EDITS = {
+    HOME: (
+        ('{class:"version"},"v"+y(l(We).version)',
+         '{class:"version",style:{whiteSpace:"nowrap",fontSize:"12px"},title:"上游 CloudSaver v"+y(l(We).version)},"飞牛 ' + VERSION + '"'),
+    ),
     STORE: (
         ('Be=e=>{var t,r,s,a;return{', 'Be=e=>{var t,r,s,a;return{fnChannel:e?.fnChannel,'),
         ('filter(r=>r.list.length>0)', 'filter(r=>r.list.length>0||r.fnChannel)'),
+        ('...r,loading:!1})),lastUpdateTime:e.lastUpdateTime',
+         '...r,fnPriorCache:e.fnView!==2||!!r.fnPriorCache,loading:!1})),lastUpdateTime:e.lastUpdateTime'),
+        ('localStorage.setItem(L.RESOURCE_RESULT_CACHE,JSON.stringify({list:e.resources,'
+         'lastUpdateTime:e.lastUpdateTime,resultMeta:e.resultMeta}))',
+         'fnCS.remember(L.RESOURCE_RESULT_CACHE,e,p)'),
         ('Ze=(e,t={})=>e.list.length>0', 'Ze=(e,t={})=>e.fnChannel||e.list.length>0'),
         ('searchResourcesWaitAll(e,t){', 'searchResourcesWaitAll(e,t,plan){'),
         ('this.resources=W(s),R(this)', 'this.resources=W(fnCS.complete(s,plan,e)),R(this)'),
@@ -36,6 +51,8 @@ EDITS = {
                                                   'const l=this.resources.findIndex('),
         ('this.resources[l].nextMessageId=', 'this.resources[l].fnChannel=fnCS.pageNotice(this.resources[l],u[0]),'
                                               'this.resources[l].nextMessageId='),
+        ('u[0].list.length===0&&u[0].hasMore&&p.warning(',
+         'u[0].list.length===0&&!u[0].fnChannel&&u[0].hasMore&&p.warning('),
     ),
     CARDS: (
         ('"数据来源：最新资源刷新"', '"数据来源：最新资源刷新"+fnCS.summary(i.resources)'),
@@ -43,20 +60,26 @@ EDITS = {
         ('"("+f(ee.list.length)+")"', 'fnCS.count(ee)'),
         # Compiled Vue blocks require actual VNodes in every slot, even when
         # the notice or button is absent. Use the existing comment factory.
-        ('u("div",_n,[a("div"', 'u("div",_n,[fnCS.notice(a,L)||v("",!0),a("div"'),
+        ('u("div",_n,[a("div"', 'u("div",_n,[L.fnChannel?t(fnCS.ChannelNotice,'
+                                '{makeNode:a,group:L},null,8,["group"]):v("",!0),a("div"'),
         ('a("div",qn,[t(r,', 'a("div",qn,[L.fnChannel&&!L.hasMore?v("",!0):t(r,'),
-        ('default:e(ee=>[t(re,{data:ee.row.list', 'default:e(ee=>[fnCS.notice(a,ee.row)||v("",!0),'
+        ('default:e(ee=>[t(re,{data:ee.row.list', 'default:e(ee=>[ee.row.fnChannel?t(fnCS.ChannelNotice,'
+                                                  '{makeNode:a,group:ee.row},null,8,["group"]):v("",!0),'
                                                   'ee.row.list.length?t(re,{data:ee.row.list'),
         ('["data"]),a("div",Ca,[t(H,', '["data"]):v("",!0),a("div",Ca,['
                                        'ee.row.fnChannel&&!ee.row.hasMore?v("",!0):t(H,'),
     ),
     TABS: (
-        ('title:W.channelInfo.name', 'title:W.channelInfo.name+(W.fnChannel?" "+fnCS.count(W):"")'),
-        ('W.id===p(j)?(m(),J(As,', 'W.id===p(j)&&W.fnChannel?'
-                                   'fnCS.notice(v,W,()=>p(U).searchResources("",!0,W.id)):W.id===p(j)?(m(),J(As,'),
+        ('title:W.channelInfo.name', 'title:W.channelInfo.name+(W.fnChannel&&!W.list.length?fnCS.count(W):"")'),
+        ('W.id===p(j)?(m(),J(As,', 'W.id===p(j)&&W.fnChannel?g(fnCS.ChannelNotice,'
+                                   '{makeNode:v,group:W,loadMore:()=>p(U).searchResources("",!0,W.id)},'
+                                   'null,8,["group","loadMore"]):O("",!0),'
+                                   'W.id===p(j)&&!(W.fnChannel&&!W.list.length)?(m(),J(As,'),
+        ('`最新资源刷新 · ${U.lastUpdateTime}`', 'U.resources.some(w=>w.fnPriorCache)?'
+                                              '"旧版缓存，请点击刷新获取频道和外链":`最新资源刷新 · ${U.lastUpdateTime}`'),
     ),
     DESKTOP: (
-        ('return e==="valid"?"有效"', 'return e==="limited"?"无公开预览":e==="valid"?"有效"'),
+        ('return e==="valid"?"有效"', 'return e==="limited"?"存在 · 无公开预览":e==="valid"?"有效"'),
         ('return e==="valid"?"success"', 'return e==="limited"?"warning":e==="valid"?"success"'),
         ('l(h,{label:"有效",value:"valid"})', 'l(h,{label:"有效",value:"valid"}),'
                                               'l(h,{label:"无公开预览",value:"limited"})'),
@@ -70,7 +93,7 @@ EDITS = {
         ('d(S.value.valid)+"，异常', 'd(S.value.valid)+"，无公开预览 "+d(S.value.limited)+"，异常'),
     ),
     MOBILE: (
-        ('return e==="valid"?"有效"', 'return e==="limited"?"无公开预览":e==="valid"?"有效"'),
+        ('return e==="valid"?"有效"', 'return e==="limited"?"存在 · 无公开预览":e==="valid"?"有效"'),
         ('i.valid)return!', 'i.valid&&i.previewAvailable===false)return !a.name.trim()&&i.channelName&&'
                             '(a.name=i.channelName),F(y,{status:"limited",message:i.message,channelName:i.channelName},t),'
                             'e.silent||c({type:"warning",message:i.message}),!1;if(i.valid)return!'),

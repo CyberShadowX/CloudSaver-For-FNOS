@@ -3,6 +3,89 @@
 const {test} = require('node:test');
 const assert = require('node:assert/strict');
 const {install, previewProfile, latestGroup} = require('../runtime/channels.cjs');
+const {publicURL, postLinks, extractLinks} = require('../runtime/channel_links.cjs');
+
+test('URLs open only as public HTTP(S) links, including Telegram bot buttons', () => {
+  const article = 'https://telegra.ph/中文-02-27';
+  assert.equal(publicURL(article), encodeURI(article));
+  assert.equal(publicURL('https://t.me/Example_bot/webapp'), 'https://t.me/Example_bot/webapp');
+  assert.equal(publicURL('https://example.org/register?code=ABC#next'), 'https://example.org/register?code=ABC#next');
+  assert.equal(publicURL('tg://resolve?domain=Example_bot&start=ABC_12-3'), 'https://t.me/Example_bot?start=ABC_12-3');
+  for (const url of ['javascript:alert(1)', '/s/profile', '//example.org/a', 'file:///dev/null', 'data:text/html,hi',
+    'https://good.example@evil.example/', 'https://bad.example\\@good.example','https://localhost/service',
+    'https://127.0.0.1/', 'tg://resolve?domain=../evil', 'tg://resolve?domain=bot&start=ok&more=bad',
+    'tg://join?invite=abc', 'https://invalid.example/\nspoof', 'https://test.example/' + 'a'.repeat(2050)]) {
+    assert.equal(publicURL(url), '', url);
+  }
+});
+
+test('post links prefer keyboard buttons and exclude boilerplate, duplicates and known cloud links', () => {
+  const article = 'https://telegra.ph/Example-01-01';
+  const cloud = 'https://pan.quark.cn/s/example';
+  const anchor = (label, href) => ({label, href});
+  const links = postLinks('sample', '51', [
+    anchor('查看资源', article), anchor('打开应用', 'https://t.me/sample_bot/app'),
+    anchor('站点', 'https://example.org/register?code=x'), anchor('invalid', 'javascript:x'),
+  ], [
+    anchor('重复', article), anchor('原帖', 'https://t.me/Sample/51'), anchor('#标签', '?q=tag'),
+    anchor('@author', 'https://t.me/author'), anchor('网盘', cloud), anchor('<简介>', 'https://example.net/item'),
+  ], [{link: cloud}]);
+  assert.deepEqual(links.map(l => l.label), ['查看资源', '打开应用', '站点', '<简介>']);
+  assert.equal(links[0].url, article);
+  assert.equal(links[2].url, 'https://example.org/register?code=x');
+  assert.equal(links[0].button, true);
+  assert.ok(!links.at(-1).button);
+  assert.equal(postLinks('sample','51',[], Array.from({length: 66}, (_, i) =>
+    anchor('x', 'https://example.org/' + i)), []).length, 66);
+  assert.equal(postLinks('sample','51',[], Array.from({length: 150}, (_, i) =>
+    anchor('x', 'https://example.org/' + i)), []).length, 100);
+});
+
+// Minimal selector fixture. Keep tests independent of the vendor's Cheerio.
+function publicPost({header = '@primary', owner = 'alias', quote = 'Series 2\n   12 episodes'} = {}) {
+  const root = {};
+  const child = (href, label, parent = root) => ({
+    attr: () => href, text: () => label, closest: () => [parent],
+  });
+  const fields = {
+    'a.tgme_widget_message_owner_name': [child('https://t.me/' + owner)],
+    'a.tgme_widget_message_inline_button[href]': [child('https://example.org/item', 'Details')],
+    '.tgme_widget_message_text a[href]': [
+      child('https://example.org/other', 'Another'),
+      child('https://example.org/nested', 'Nested', {}),
+    ],
+    '.tgme_widget_message_text blockquote': [child('', quote)],
+  };
+  root.attr = () => 'alias/98';
+  root.parents = () => [];
+  root.find = selector => ({first: () => fields[selector][0], toArray: () => fields[selector]});
+  return selector => {
+    if (selector === '.tgme_channel_info_header_username') return {first: () => child('', header)};
+    if (selector === '.tgme_widget_message[data-post]') return {each: fn => fn(0, root)};
+    return selector;
+  };
+}
+
+test('extract only the matching post and keep its external links separate from native results', () => {
+  const items = [{messageId: '98', title: 'Series', cloudLinks: []}];
+  const channel = {id: 'Primary', name: 'Group', index: 0};
+  const fnLinks = extractLinks(publicPost(), channel.id, items);
+  assert.equal(fnLinks.size, 1);
+  const direct = {list: [{messageId: '98', cloudLinks: [{link: 'https://pan.quark.cn/s/test'}]}]};
+  for (const source of [direct, {list: []}]) {
+    const group = latestGroup(channel, {items, fnLinks}, source);
+    assert.equal(group.list, source.list);
+    assert.equal(group.fnChannel.state, 'external');
+    assert.equal(group.fnChannel.posts[0].excerpt, 'Series 2 12 episodes');
+    assert.deepEqual(group.fnChannel.posts[0].links.map(link => link.label), ['Details', 'Another']);
+    assert.doesNotMatch(JSON.stringify(group.list), /example.org/);
+  }
+  assert.equal(extractLinks(publicPost({owner: 'unrelated'}), channel.id, items).size, 0);
+  assert.equal(extractLinks(publicPost({header: '@other'}), channel.id, items).size, 0);
+  assert.equal(extractLinks(publicPost(), channel.id, [{messageId: '99'}]).size, 0);
+  const urlQuote = extractLinks(publicPost({quote: 'https://example.org/extra'}), channel.id, items);
+  assert.equal(urlQuote.get('98').excerpt, undefined);
+});
 
 function page({subscribers = '10 123 subscribers', name = 'Sample', id = 'demo_1'} = {}) {
   const nodes = {
@@ -190,4 +273,70 @@ test('render plain post titles and only fixed public Telegram URLs', async () =>
   assert.equal(view.notice(h, {...group, id: '//example.com'}), null);
   const limited = view.notice(h, {...group, hasMore: false, fnChannel: {state: 'limited'}}, () => {});
   assert.deepEqual(limited.children.map(n => n.tag), ['p', 'a']);
+});
+
+const h = (tag, props, children) => ({tag, props, children});
+function flatten(node) {
+  return [node, ...(Array.isArray(node.children) ? node.children.flatMap(flatten) : [])];
+}
+
+test('external links from cache are checked before rendering, with plain text and no transfer actions', async () => {
+  const {notice, summary} = await import('../runtime/channel_view.mjs');
+  const links = ['javascript:foo()', 'https://127.0.0.1/', 'https://name@host.example/', 'file:///tmp/x',
+    'https://example.org/a?x=1#id', 'https://example.org/b'].map(url => ({url, label: '<img onerror=bad>'}));
+  const group = {id: 'demo', list: [], fnChannel: {state: 'external', posts: [
+    {messageId: '18', title: '<b>title</b>', excerpt: '<script>bad</script>', links}]}};
+  const nodes = flatten(notice(h, group));
+  const linksOut = nodes.filter(n => n.props.class === 'fn-external-link');
+  assert.deepEqual(linksOut.map(l => l.props.href), links.slice(-2).map(l => l.url));
+  for (const link of linksOut) {
+    assert.equal(link.props.rel, 'noopener noreferrer');
+    assert.equal(link.props.referrerpolicy, 'no-referrer');
+    assert.equal(link.children[0].children, '<img onerror=bad>');
+    assert.match(link.children[1].children, /example\.org/);
+  }
+  assert.ok(nodes.some(n => n.children === '<script>bad</script>'));
+  assert.ok(!nodes.some(n => n.tag === 'button' || 'innerHTML' in n.props));
+  assert.match(summary([group, {...group, list: [{}]}, {list: [], fnChannel: {state: 'limited'}}]),
+    /3 个频道，1 个有资源，1 个仅外链，1 个无公开预览/);
+  assert.match(summary([{...group, fnPriorCache: true}]), /旧版缓存/);
+});
+
+test('a sixth page of new links survives older pages, native results and cache round trips', async t => {
+  const view = await import('../runtime/channel_view.mjs');
+  const previous = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  t.after(() => {
+    if (previous) Object.defineProperty(globalThis, 'localStorage', previous);
+    else delete globalThis.localStorage;
+  });
+  let cached;
+  const storage = {setItem: (_, data) => { cached = JSON.parse(data); }};
+  Object.defineProperty(globalThis, 'localStorage', {configurable: true, value: storage});
+  for (const allExternal of [false, true]) {
+    const group = {id: 'demo', list: []};
+    for (let page = 0; page < 6; page++) {
+      const external = allExternal || page === 5;
+      const posts = Array.from({length: 20}, (_, i) => {
+        const messageId = String(150 - page * 20 - i);
+        return {messageId, links: external ? [{url: 'https://example.org/' + messageId}] : []};
+      });
+      group.fnChannel = view.pageNotice(group, {list: [], fnChannel: {
+        state: external ? 'external' : 'no_links', posts, count: 20,
+      }});
+    }
+    view.remember('cache', {resources: [group]}, {warning: assert.fail});
+    assert.equal(cached.fnView, 2);
+    assert.equal(cached.list[0].fnChannel.posts.length, 120);
+    assert.equal(cached.list[0].fnChannel.posts.at(-1).messageId, '31');
+    assert.equal(view.count(group), ' · ' + (allExternal ? 120 : 20) + ' 条外链帖');
+    for (const testGroup of [cached.list[0], {...group, list: [{}],
+      fnChannel: view.pageNotice(group, {list: [{}]})}]) {
+      const nodes = flatten(view.ChannelNotice.render.call({makeNode: h, group: testGroup}));
+      assert.ok(nodes.some(n => n.props.href === 'https://example.org/31'));
+    }
+  }
+  storage.setItem = () => { throw new Error('quota'); };
+  let warning;
+  view.remember('cache', {resources: cached.list}, {warning: msg => { warning = msg; }});
+  assert.match(warning, /未能缓存/);
 });
