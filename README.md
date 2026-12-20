@@ -4,18 +4,27 @@
 
 [CloudSaver For FNOS](https://github.com/CyberShadowX/CloudSaver-For-FNOS) 是本 GitHub 项目的名称。安装到 NAS 的应用始终名为 **CloudSaver**，包括应用中心、桌面图标、网页左上角、浏览器标题和安装名称；使用官方蓝色 CS 图标。个人频道与其他设置保存在设备自己的数据目录。
 
-已上架**飞牛应用中心**（搜索 CloudSaver 即可安装）。**1.1.0 起不再需要注册码**：安装时在向导里设置登录用户名和密码，装好直接登录；忘记密码在「应用中心 → CloudSaver → 设置」重设。同时提供 x86 与 ARM 两个安装包。应用以飞牛专用账户运行（不使用 root），安装包使用飞牛开发者证书签名。[验收范围与限制](docs/VALIDATION.md) · [v1.1.0 发行说明](RELEASE_NOTES.md)
+已上架**飞牛应用中心**（搜索 CloudSaver 即可安装）。**1.1.0 起不再需要注册码**：安装时在向导里设置登录用户名和密码，装好直接登录；忘记密码在「应用中心 → CloudSaver → 设置」重设。同时提供 x86 与 ARM 两个安装包。应用以飞牛专用账户运行（不使用 root），安装包使用飞牛开发者证书签名。[验收范围与限制](docs/VALIDATION.md) · [v1.1.1 发行说明](RELEASE_NOTES.md)
 
 | 项目 | 当前版本 |
 | --- | --- |
-| 封装版本 | `1.1.0` |
+| 封装版本 | `1.1.1` |
 | 固定上游版本 | CloudSaver `0.9.3` |
-| 平台 | fnOS `1.2.1202` 或以上；x86_64（`CloudSaver-1.1.0-x86.fpk`）与 ARM64 / aarch64（`CloudSaver-1.1.0-arm.fpk`，使用官方 arm64 镜像，尚未在 ARM 实机验收，问题请提 Issue） |
+| 平台 | fnOS `1.2.1202` 或以上；x86_64（`CloudSaver-1.1.1-x86.fpk`）与 ARM64 / aarch64（`CloudSaver-1.1.1-arm.fpk`，使用官方 arm64 镜像，尚未在 ARM 实机验收，问题请提 Issue） |
 | 登录账号 | 安装向导设置，无注册码；「应用中心 → CloudSaver → 设置」可重设 |
 | 运行身份 | 飞牛为本应用创建的 `CloudSaver` 账户（`run-as=package`） |
 | 网页入口 | HTTP `8008`，从飞牛桌面图标打开 |
 | 内部后端 | `127.0.0.1:18009` |
 | 应用标识 | `CloudSaver` |
+
+## 1.1.1 频道搜索修复
+
+升级后重新打开网页，进入「资源搜索」，点击「最新资源」刷新。页面会按配置顺序列出所有已启用频道，并显示有资源的频道数。旧缓存只反映上一次搜索结果。左下角的 `0.9.3` 是上游版本，飞牛封装版本请在应用中心查看。
+
+- 支持移动云盘 `yun.139.com/shareweb/` 和影巢 `re0.me/resource/` 链接。识别出链接后可以打开原站，能否直接转存取决于网盘支持和账号权限。
+- 公开消息里没有匹配链接时，展开频道可查看公开原帖。有更早的消息时可以继续加载。
+- 「无公开预览」表示频道存在，但 Telegram 没有返回公开消息。可在 Telegram 客户端查看。这类频道不会进入「删除异常频道」列表。
+- 关键词搜索继续只展示匹配项。详见[使用指南](docs/USER_GUIDE.md#搜索频道与-pansou)。
 
 ## 原生运行方式
 
@@ -76,7 +85,7 @@ FPK 从明确的程序文件白名单构建，个人配置在安装设备上另�
 
 ## 本地测试与构建
 
-使用 Python `3.11+`，先安装与安装包完全相同的纯 Python 依赖，再运行测试：
+使用 Python `3.11+` 和 Node.js `18.20+`，先安装与安装包完全相同的纯 Python 依赖，再运行测试：
 
 ```powershell
 python -m pip install --require-hashes --only-binary=:all: -r requirements-test.txt
@@ -84,7 +93,7 @@ $env:AIOHTTP_NO_EXTENSIONS=1; python -m unittest discover -s tests -q
 python tools/build_package.py --fnpack 'F:\path\to\fnpack-1.3.4-windows-amd64' --key developer.key --cert developer.crt
 ```
 
-构建器只接受官方 fnpack `1.3.4`（Windows 或 Linux x86 版本，SHA-256 固定在 [build_package.py](tools/build_package.py)），按清单下载并校验依赖 wheel，用开发者证书签名，并原样发布 fnpack 的签名输出。默认一次构建 x86 与 ARM 两个包（可用 `--platform x86` 或 `--platform arm` 只构建一个），两者只有平台声明和固定的上游镜像不同。没有证书时可加 `--nosign` 生成仅供本地测试的 `*-unsigned-test.fpk`，该包不能上架。构建输出为 `dist/CloudSaver-1.1.0-x86.fpk`、`dist/CloudSaver-1.1.0-arm.fpk`、`dist/build-inventory.json` 和 `dist/SHA256SUMS.txt`。Windows 上的 Linux 专属测试会跳过，源码测试通过不能替代目标 NAS 实测。
+构建器只接受官方 fnpack `1.3.4`（Windows 或 Linux x86 版本，SHA-256 固定在 [build_package.py](tools/build_package.py)），按清单下载并校验依赖 wheel，用开发者证书签名，并原样发布 fnpack 的签名输出。默认一次构建 x86 与 ARM 两个包（可用 `--platform x86` 或 `--platform arm` 只构建一个），两者只有平台声明和固定的上游镜像不同。没有证书时可加 `--nosign` 生成仅供本地测试的 `*-unsigned-test.fpk`，该包不能上架。构建输出为 `dist/CloudSaver-1.1.1-x86.fpk`、`dist/CloudSaver-1.1.1-arm.fpk`、`dist/build-inventory.json` 和 `dist/SHA256SUMS.txt`。Windows 上的 Linux 专属测试会跳过，源码测试通过不能替代目标 NAS 实测。
 
 ## 更新与恢复
 

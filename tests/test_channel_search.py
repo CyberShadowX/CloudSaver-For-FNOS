@@ -1,0 +1,64 @@
+"""Offline contract tests, with no Telegram account or vendor image required."""
+import hashlib
+from pathlib import Path
+import shutil
+import subprocess
+import tempfile
+import unittest
+from unittest.mock import patch
+
+from runtime import channel_assets
+
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+class ChannelSearchTests(unittest.TestCase):
+    def test_native_search_and_web_adapters(self):
+        result = subprocess.run(
+            [shutil.which("node") or "node", "--test", "tests/channel_search.test.cjs"],
+            cwd=ROOT, capture_output=True, encoding="utf-8", errors="replace", timeout=30,
+        )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_rewrites_require_an_exact_build_and_do_not_touch_files(self):
+        a = channel_assets
+        with tempfile.TemporaryDirectory() as work:
+            root = Path(work).resolve()
+            self.assertEqual(a.prepare(root), {})
+            (root / "assets").mkdir()
+            # Minimal synthetic input has the same integration points without
+            # including any upstream bundle in the repository.
+            files = {}
+            for name, replacements in a.EDITS.items():
+                files[root / "assets" / name] = "\n".join(old for old, _ in replacements).encode()
+            entries = ['{url:"assets/' + name + '",revision:null}' for name in a.EDITS]
+            files[root / "sw.js"] = ('worker.precacheAndRoute([' + ','.join(entries) + '])').encode()
+            for path, data in files.items():
+                path.write_bytes(data)
+            with self.assertRaisesRegex(ValueError, "digest"):
+                a.prepare(root)
+            digests = {path.name: hashlib.sha256(data).hexdigest() for path, data in files.items()}
+            with patch.dict(a.DIGESTS, digests):
+                result = a.prepare(root)
+                self.assertIn(a.HELPER_URL, result)
+                for url, script in result.items():
+                    if url != '/sw.js':
+                        self.assertIn(hashlib.sha256(script).hexdigest().encode(), result['/sw.js'])
+                self.assertIn(b"fnCS.complete", result["/assets/" + a.STORE])
+                self.assertIn(b'previewAvailable', result["/assets/" + a.DESKTOP])
+                self.assertIn(b'previewAvailable', result["/assets/" + a.MOBILE])
+                for path, data in files.items():
+                    self.assertEqual(path.read_bytes(), data)
+                (root / "assets" / a.MOBILE).write_bytes(b"unexpected")
+                with self.assertRaisesRegex(ValueError, "digest"):
+                    a.prepare(root)
+
+    def test_ambiguous_or_missing_view_anchor_is_rejected(self):
+        for data in ("", "test test"):
+            with self.assertRaises(ValueError):
+                channel_assets.replace_once(data, "test", "replacement")
+
+
+if __name__ == "__main__":
+    unittest.main()

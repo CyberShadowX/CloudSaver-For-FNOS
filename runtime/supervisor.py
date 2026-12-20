@@ -31,9 +31,10 @@ from multidict import CIMultiDict
 from yarl import URL
 
 try:  # imported as runtime.supervisor by the tests
-    from . import account
+    from . import account, channel_assets
 except ImportError:  # run directly by lifecycle.py
     import account
+    import channel_assets
 
 
 MAX_BODY = 128 * 1024 * 1024
@@ -437,6 +438,7 @@ def create_app(frontend: Path, backend_port: int, logger: logging.Logger, var: P
     branding_script = _small_asset(branding_source)
     if not branding_script:
         raise ValueError("Native branding script is unavailable")
+    channel_scripts = channel_assets.prepare(root)
     session = None
 
     @web.middleware
@@ -582,6 +584,10 @@ def create_app(frontend: Path, backend_port: int, logger: logging.Logger, var: P
         if request.path == BRANDING_SCRIPT_URL:
             return web.Response(body=branding_script, content_type="application/javascript", charset="utf-8",
                                 headers={"Cache-Control": "no-cache", "X-Content-Type-Options": "nosniff"})
+        if request.path in channel_scripts:
+            return web.Response(body=channel_scripts[request.path], content_type="application/javascript",
+                                charset="utf-8", headers={"Cache-Control": "no-cache",
+                                                         "X-Content-Type-Options": "nosniff"})
         try:
             path = _static_path(root, request.rel_url.raw_path)
         except UnicodeError:

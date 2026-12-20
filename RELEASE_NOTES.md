@@ -1,25 +1,26 @@
-<p align="center"><img src="https://raw.githubusercontent.com/CyberShadowX/CloudSaver-For-FNOS/v1.1.0/assets/official-logo.svg" width="96" height="96" alt="CloudSaver 官方图标"></p>
+<p align="center"><img src="https://raw.githubusercontent.com/CyberShadowX/CloudSaver-For-FNOS/v1.1.1/assets/official-logo.svg" width="96" height="96" alt="CloudSaver 官方图标"></p>
 
-# CloudSaver For FNOS v1.1.0
+# CloudSaver For FNOS v1.1.1
 
-2026-12-11 · 取消注册码、新增 ARM 版、安装更快更稳。
+2026-12-20 · x86_64 与 ARM64
 
-## 变化
+**升级后请重新打开 CloudSaver，进入「资源搜索」，点击「最新资源」刷新一次。** 手机端点击「刷新」。刷新前显示的是上次搜索的缓存。
 
-- **不再需要注册码。** 安装向导第一步直接设置登录用户名和密码，装好打开就能登录。服务首次启动时由封装在本机创建这个管理员，用户看不到也用不到注册码。
-- **忘记密码可在飞牛里重设。** 「应用中心 → 已安装 → CloudSaver → 设置」填写用户名和新密码，几秒内生效，无需重启。只有一个管理员时，填写新用户名会同时改名。
-- **关闭公开注册。** 网页的「注册/重置」入口已隐藏，网关拒绝公开注册接口，局域网里的人不能再用默认注册码自行注册。
-- **新增 ARM 版本。** `CloudSaver-1.1.0-arm.fpk` 适用于 ARM64（aarch64）飞牛设备，使用作者官方 arm64 镜像。
-- **安装更快、更少失败。** 安装时先并行测速 Docker Hub 和国内镜像，从最快的可用来源开始下载，失败自动换源并整体重试一次，不再卡在 Docker Hub 超时上。内容仍按固定摘要逐层校验。
-- 上游 CloudSaver 仍固定为 `0.9.3`，安装包不分发上游程序。
+## 频道搜索修复
 
-## 升级
+- 最新资源按设置中的顺序显示所有已启用频道。桌面端同时显示频道总数和有资源的频道数。关键词搜索只展示命中结果。
+- 新增移动云盘 `yun.139.com/shareweb/` 和影巢 `re0.me/resource/` 链接识别。打开原站后仍需满足该站的登录和访问要求。
+- 公开消息里没有支持的链接时，展开频道可查看原帖。可以继续翻页的频道保留「加载更多」入口。读取失败后可以从原位置重试。
+- 频道存在但 Telegram 仅提供介绍页时，检测结果显示「无公开预览」。批量删除异常频道会保留这类频道。请在 Telegram 客户端查看消息。
 
-- 1.0.4 / 1.0.5：在应用中心直接升级，原账号、密码、频道和全部设置保持不变。当初没注册成功的，升级后在「设置」里填写用户名和密码即可创建管理员。
-- 1.0.3 及更早：先按 [README](https://github.com/CyberShadowX/CloudSaver-For-FNOS#从-103-及更早版本升级) 执行一次 `migrate_legacy_layout.py --apply`，再安装本版。
+## 安装与升级
+
+- fnOS 1.2.1202 及以上，按设备架构选择 `CloudSaver-1.1.1-x86.fpk` 或 `CloudSaver-1.1.1-arm.fpk`。安装向导中设置账号和密码，无需注册码。
+- 从 1.0.4、1.0.5 或 1.1.0 原位升级，沿用原有账号、频道和配置。建议先备份应用数据与配置。1.0.3 及更早版本请先按[迁移指南](https://github.com/CyberShadowX/CloudSaver-For-FNOS/blob/v1.1.1/docs/USER_GUIDE.md)迁移。
+- 飞牛应用中心显示封装版本 1.1.1。网页中的 0.9.3 是上游版本，官方程序仍在安装时按固定摘要获取。搜索依赖设备访问 Telegram 公开网页，无需登录 Telegram。
 
 ## 验证范围
 
-fnOS 1.2.1202 / x86_64 实机：全新安装（向导账号自动创建并可登录）、设置里重设密码与改名、公开注册被拒、重启后账号保持；数据文件和服务进程环境中均找不到明文密码。维护者实例 1.0.5→1.1.0 应用中心原位升级，签名 `verified`，data、config、运行模式与升级前逐字节一致，37 个频道保留。**ARM 版没有在 ARM 实机上运行过**：它与 x86 版代码相同，只是平台声明和固定的官方 arm64 镜像不同（加载器 `ld-musl-aarch64.so.1` 已从官方镜像核对）。遇到问题请提 Issue。
+已在本地隔离环境使用官方程序和公开页面回放，检查桌面卡片、列表及手机视图，核对两架构的搜索代码与网页。此版本未在飞牛实机上执行安装、升级或网盘转存。
 
-[使用指南](docs/USER_GUIDE.md) · [验收记录](docs/VALIDATION.md) · [第三方声明](THIRD_PARTY_NOTICES.md)
+[使用指南](https://github.com/CyberShadowX/CloudSaver-For-FNOS/blob/v1.1.1/docs/USER_GUIDE.md) · [验收记录](https://github.com/CyberShadowX/CloudSaver-For-FNOS/blob/v1.1.1/docs/VALIDATION.md) · [第三方声明](https://github.com/CyberShadowX/CloudSaver-For-FNOS/blob/v1.1.1/THIRD_PARTY_NOTICES.md)

@@ -44,3 +44,14 @@ if (!net.Server.prototype[marker]) {
   };
   Object.defineProperty(net.Server.prototype, marker, { value: true });
 }
+
+// Let the official entry point initialize its modules first. Forked helpers
+// inherit the preload but must not start an application or load its database.
+const entry = process.argv[1];
+if (entry && /[\\/]app[\\/]dist-final[\\/]app\.js$/.test(entry)) {
+  const load = require('node:module').createRequire(entry);
+  process.nextTick(() => {
+    const searcher = require('node:path').join(require('node:path').dirname(entry), 'services', 'Searcher.js');
+    if (require.cache[searcher]) require('./channels.cjs').install(load);
+  });
+}

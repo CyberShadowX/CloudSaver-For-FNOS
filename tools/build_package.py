@@ -23,7 +23,7 @@ import urllib.request
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
-VERSION = "1.1.0"
+VERSION = "1.1.1"
 # Keep the installed identity stable so upgrades retain the existing account and data.
 APP_ID = "CloudSaver"
 DISPLAY_NAME = "CloudSaver"
@@ -37,6 +37,7 @@ FNPACK_SHA256 = {
 }
 SOURCES = (
     "runtime/supervisor.py", "runtime/loopback.cjs", "runtime/branding.js", "runtime/lifecycle.py",
+    "runtime/channels.cjs", "runtime/channel_assets.py", "runtime/channel_view.mjs",
     "runtime/account.py", "runtime/account.cjs",
     "tools/setup_runtime.py", "tools/fetch_image.py", "tools/extract_runtime.py",
     "tools/config_integrity.py", "tools/snapshot_state.py", "LICENSE",
@@ -58,9 +59,9 @@ DESCRIPTION = (
     "提供 x86 与 ARM 版本。搜索依赖 Telegram 公开频道，国内网络需在 CloudSaver「系统设置 → 代理设置」填写代理。"
 )
 CHANGELOG = (
-    "取消注册码：安装时直接设置登录用户名和密码，忘记密码可在「应用设置」中重设；"
-    "安装时并行测速、自动选用最快的下载源并在失败时重试，不再卡在 Docker Hub 超时；新增 ARM 版本。"
-    "已安装用户升级后原账号和数据保持不变。"
+    "刷新最新资源后显示全部已启用频道，未识别到链接时可查看公开原帖。"
+    "新增移动云盘和影巢链接识别。频道存在但无公开预览时单独提示，避免误删。"
+    "升级保留账号和配置，登录仍无需注册码。升级后请打开资源搜索并刷新最新资源。"
 )
 INSTALL_WIZARD = [
     {"stepTitle": "设置登录账号", "items": [

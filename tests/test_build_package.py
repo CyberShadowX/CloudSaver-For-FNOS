@@ -126,6 +126,7 @@ class FpkFormatTests(unittest.TestCase):
         self.assertEqual(manifest["platform"], platform)
         self.assertNotIn("230713", manifest["desc"])
         self.assertIn("注册码", manifest["changelog"])
+        self.assertIn("无公开预览", manifest["changelog"])
         for wizard in ("wizard/install", "wizard/config"):
             fields = {item.get("field"): item for step in json.loads(outer[wizard]) for item in step["items"]}
             self.assertEqual(fields["wizard_username"]["type"], "text")
@@ -142,6 +143,8 @@ class FpkFormatTests(unittest.TestCase):
         self.assertEqual(json.loads(outer["config/privilege"]), {
             "defaults": {"run-as": "package"}, "username": "CloudSaver", "groupname": "CloudSaver"})
         payload = build_package.archive_files(outer["app.tgz"])
+        for module in ("channels.cjs", "channel_assets.py", "channel_view.mjs"):
+            self.assertIn("runtime/" + module, payload)
         self.assertEqual(payload["vendor/python/demo/__init__.py"], b"VALUE = 1\n")
         self.assertIn("vendor/python/demo-1.0.dist-info/licenses/LICENSE", payload)
         desktop = json.loads(payload["ui/config"])[".url"]
