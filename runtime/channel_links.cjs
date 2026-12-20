@@ -49,6 +49,42 @@ function postLinks(id, messageId, buttons, body, cloudLinks) {
   return links;
 }
 
+// Keep only the preview from this post. Never load an external page or use
+// a publisher-provided URL as an image. The browser rechecks cached values.
+function postPreview($, owned, item, excerpt) {
+  const meta = {};
+  const media = owned('.tgme_widget_message_photo_wrap, .tgme_widget_message_video_thumb, .link_preview_image');
+  for (const node of media) {
+    const style = $(node).attr('style') || '';
+    const image = /background-image:\s*url\(['"]?(https:\/\/cdn\d{1,2}\.(?:telesco\.pe|cdn-telegram\.org)\/file\/[\w-]{1,1024}\.(?:jpe?g|webp|png))['"]?\)/i.exec(style);
+    if (image) {
+      meta.image = image[1];
+      break;
+    }
+  }
+  const time = Date.parse(item.pubDate);
+  if (Number.isFinite(time)) meta.published = time;
+  const body = owned('.tgme_widget_message_text')[0];
+  if (body) {
+    const text = $(body).clone();
+    text.find('.tgme_widget_message, blockquote, a').remove();
+    text.find('br').replaceWith('\n');
+    const title = clean(item.title, 256).replace(/&amp;/g, '&');
+    const lines = [];
+    for (const raw of text.text().split('\n')) {
+      const line = clean(raw, 220);
+      if (!/[\p{L}\p{N}]/u.test(line) || line === title || line === excerpt ||
+          /(?:https?|tg|ed2k|magnet):/i.test(line)) continue;
+      if (/(?:投稿|搜索|机场|标签|网址|链接|推广|广告|进群|加群|关注|频道|提取码|访问码|密码|口令|播出进度)\s*[:：]/.test(line) ||
+          /(?:[:：]\s*(?:none|null|unknown|未知|暂无)?|^#.*)$/i.test(line)) continue;
+      if (!lines.includes(line)) lines.push(line);
+      if (lines.length === 5) break;
+    }
+    if (lines.length) meta.description = lines.join('\n').slice(0, 256);
+  }
+  return meta;
+}
+
 function extractLinks($, id, items) {
   const links = new Map();
   const posts = new Map(items.map(item => [String(item.messageId), item]));
@@ -75,7 +111,8 @@ function extractLinks($, id, items) {
     const quote = owned('.tgme_widget_message_text blockquote')[0];
     const excerpt = quote && clean($(quote).text(), 110);
     const show = excerpt && !/(?:https?|tg|ed2k|magnet):/i.test(excerpt);
-    links.set(match[2], {links: result, ...(show ? {excerpt} : {})});
+    links.set(match[2], {links: result, ...(show ? {excerpt} : {}),
+      ...postPreview($, owned, posts.get(match[2]), excerpt)});
   });
   return links;
 }

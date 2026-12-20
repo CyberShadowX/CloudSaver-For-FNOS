@@ -1,8 +1,15 @@
 // Rendering helpers for CloudSaver's native Vue views. Treat post text as plain
 // text and validate outbound URLs independently of the Telegram post IDs.
+import {accountMessage} from './telegram_ui.mjs';
 const validId = /^[A-Za-z0-9_]{1,32}$/;
+if (typeof document !== 'undefined') {
+  const css = document.createElement('link');
+  css.rel = 'stylesheet';
+  css.href = '/_CloudSaver/channel_view.css';
+  document.head.append(css);
+}
 const messages = {
-  limited: ['频道存在 · 无公开预览', 'Telegram 只提供频道介绍，无法读取公开消息。可在客户端查看。'],
+  limited: ['频道存在 · 无公开预览', 'Telegram 只提供频道介绍。管理员可在「搜索频道」扫码绑定 Telegram 账号后刷新。'],
   empty: ['暂无公开消息', '公开预览页暂时没有消息。'],
   failed: ['读取失败', '未能读取公开消息，请刷新重试或在搜索频道中检查网络。'],
   no_links: ['未识别到链接', '条公开消息中没有识别到支持的资源链接。可打开原帖查看评论或入群提示。'],
@@ -25,9 +32,30 @@ export function complete(groups, channels, keyword) {
   return result.concat([...existing.values()]);
 }
 
+export function privateSearch(groups) {
+  return Boolean(groups?.some(group => group?.fnChannel?.account));
+}
+
+// Upstream saves the entire link map on a timer. It can include results
+// from an earlier search, even after resources is emptied or replaced.
+let hasAccountResults = false;
+export function privateLinkCache(groups) {
+  if (!hasAccountResults && privateSearch(groups)) {
+    hasAccountResults = true;
+    if (typeof sessionStorage !== 'undefined') sessionStorage.removeItem('cloud_link_validity_cache_v1');
+  }
+  return hasAccountResults;
+}
+
 export function remember(key, state, toast) {
   try {
-    localStorage.setItem(key, JSON.stringify({fnView: 2, list: state.resources,
+    if (privateSearch(state.resources)) {
+      privateLinkCache(state.resources);
+      localStorage.removeItem(key);
+      sessionStorage.removeItem('cloud_link_validity_cache_v1');
+      return;
+    }
+    localStorage.setItem(key, JSON.stringify({fnView: 3, list: state.resources,
       lastUpdateTime: state.lastUpdateTime, resultMeta: state.resultMeta}));
   } catch {
     // A storage quota or browser setting must never erase the live search.
@@ -58,6 +86,7 @@ export function count(group) {
 }
 
 export function pageWarning(page, keyword) {
+  if (page?.fnChannel?.account?.error) return accountMessage(page.fnChannel.account.error);
   const state = page?.fnChannel?.state;
   if (state === 'limited') return messages.limited[1];
   if (state === 'failed' || (!keyword && !page)) return '读取失败，已保留当前内容，请再次点击「加载更多」。';
@@ -65,6 +94,12 @@ export function pageWarning(page, keyword) {
 }
 
 export function pageNotice(current, page) {
+  const account = page.fnChannel?.account || current.fnChannel?.account;
+  const result = mergedNotice(current, page);
+  return account ? {state:'native', ...result, account} : result;
+}
+
+function mergedNotice(current, page) {
   const previous = current.fnChannel;
   const next = page.fnChannel;
   const native = current.list.length || page.list.length;
@@ -89,10 +124,9 @@ export function pageNotice(current, page) {
 
 const primary = 'var(--el-color-primary,#1989fa)';
 const anchorProps = {target: '_blank', rel: 'noopener noreferrer', referrerpolicy: 'no-referrer'};
-const divider = '1px solid var(--el-border-color-lighter,rgba(127,127,127,.20))';
 
 // API data can also have come from an older or edited browser cache.
-function externalLink(h, entry) {
+function externalLink(entry) {
   if (typeof entry?.url !== 'string' || entry.url.length > 2048 || /[\\\s\x00-\x1f\x7f]/.test(entry.url)) return null;
   let url;
   try { url = new URL(entry.url); } catch { return null; }
@@ -100,48 +134,67 @@ function externalLink(h, entry) {
   if (!/^https?:$/.test(url.protocol) || url.username || url.password || !host.includes('.') ||
       host.startsWith('[') || /(?:^\d+\.\d+\.\d+\.\d+$|\.(?:local|localhost|internal)$)/i.test(host)) return null;
   const label = String(entry.label || '打开链接').replace(/[\u202a-\u202e\u2066-\u2069]/g, '').slice(0, 64);
-  return h('a', {...anchorProps, class: 'fn-external-link', href: url.href, title: url.href, dir: 'ltr',
-    style: 'display:flex;align-items:baseline;justify-content:space-between;flex-wrap:wrap;gap:2px 10px;' +
-      'padding:5px 0;line-height:1.5;overflow-wrap:anywhere;color:' + primary}, [
-    h('span', {style: 'font-weight:500;unicode-bidi:isolate'}, label),
-    h('span', {style: 'font-size:12px;color:var(--el-text-color-secondary,#818999)'}, url.host + ' ↗'),
-  ]);
+  return {href: url.href, host: url.host, label};
 }
 
-function postCard(h, post, url) {
-  const links = post.links.slice(0, 100).map(entry => externalLink(h, entry)).filter(Boolean);
+function postCard(h, post, url, imageSrc) {
+  const links = post.links.slice(0, 100).map(externalLink).filter(Boolean);
   if (!links.length) return null;
-  const visible = Math.min(3, post.links.filter(entry => entry?.button).length || 3);
-  const children = [
-    h('div', {style: 'display:flex;align-items:baseline;justify-content:space-between;gap:10px;' +
-      'padding-bottom:7px;margin-bottom:3px;border-bottom:' + divider}, [
-      h('strong', {dir:'auto',style:'overflow-wrap:anywhere;font-weight:600'}, String(post.title || '公开消息')),
-      h('a', {...anchorProps, href: url + '/' + post.messageId,
-        style:'color:' + primary + ';font-size:12px;white-space:nowrap'}, '原帖 ↗'),
-    ]),
-  ];
-  if (post.excerpt) children.push(h('p', {dir: 'auto',
-    style: 'font-size:13px;line-height:1.55;overflow-wrap:anywhere;margin:8px 0;color:var(--el-text-color-regular,inherit)'},
-    String(post.excerpt).slice(0, 110)));
-  children.push(...links.slice(0, visible));
-  if (links.length > visible) {
-    children.push(h('details', {style:'margin-top:3px'}, [
-      h('summary', {style:'cursor:pointer;font-size:13px'}, '更多链接（' + (links.length - visible) + '）'),
-      ...links.slice(visible),
-    ]));
+  const [first, ...others] = links;
+  const title = String(post.title || '公开消息').slice(0, 96);
+  const main = [];
+  if (post.fnCover && typeof post.image === 'string' && /^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(post.image)) {
+    main.push(h('img', {class:'fn-post-cover', src:post.image, alt:'', loading:'lazy', decoding:'async',
+      onError: event => { event.currentTarget.hidden = true; }}));
   }
-  return h('article', {key: post.messageId, class:'fn-external-post',
-    style: 'padding:12px 14px;border-radius:10px;border:' + divider + ';min-width:0;text-align:left'}, children);
+  // The upstream helper follows the user's direct/proxy image setting. Only
+  // a fixed Telegram CDN file path may reach it, including after cache edits.
+  if (typeof post.image === 'string' &&
+      /^https:\/\/cdn\d{1,2}\.(?:telesco\.pe|cdn-telegram\.org)\/file\/[\w-]{1,1024}\.(?:jpe?g|webp|png)$/i.test(post.image)) {
+    const src = imageSrc ? imageSrc(post.image) : post.image;
+    main.push(h('img', {class:'fn-post-cover', key:src, src, alt:'', loading:'lazy', decoding:'async',
+      referrerpolicy:'no-referrer', onError: event => { event.currentTarget.hidden = true; }}));
+  }
+  const meta = [];
+  if (Number.isSafeInteger(post.published) && post.published > 0 && post.published < 8640000000000000) {
+    const date = new Date(post.published);
+    const pad = value => String(value).padStart(2, '0');
+    meta.push(h('time', {datetime:date.toISOString(), title:date.toLocaleString()},
+      pad(date.getMonth() + 1) + '-' + pad(date.getDate()) + ' ' + pad(date.getHours()) + ':' + pad(date.getMinutes())));
+  }
+  meta.push(h('span', {}, links.length + ' 个外链'),
+    h('span', {class:'fn-post-host', dir:'ltr', title:first.host}, first.host));
+  const info = [h('strong', {class:'fn-post-title', dir:'auto', title}, title), h('div', {class:'fn-post-meta'}, meta)];
+  if (post.excerpt) info.push(h('p', {class:'fn-post-excerpt', dir:'auto'}, String(post.excerpt).slice(0, 110)));
+  if (post.description) info.push(h('p', {class:'fn-post-description', dir:'auto'}, String(post.description).slice(0, 256)));
+  main.push(h('div', {class:'fn-post-info'}, info));
+
+  const open = ({href, label, host}) => h('a', {...anchorProps, class:'fn-external-link', href,
+    title:href, dir:'ltr', 'aria-label':label + ' · ' + host}, [
+    h('span', {dir:'auto'}, label), h('span', {class:'fn-link-host'}, host + ' ↗'),
+  ]);
+  const actions = [
+    h('a', {...anchorProps, class:'fn-post-original', href:url + '/' + post.messageId}, '查看原帖'),
+    open(first),
+  ];
+  if (others.length) actions.push(h('details', {class:'fn-post-more'}, [
+    h('summary', {}, '更多链接 (' + others.length + ')'),
+    h('div', {class:'fn-post-links'}, others.map(open)),
+  ]));
+  return h('article', {key:post.messageId, class:'fn-external-post'}, [
+    h('div', {class:'fn-post-main'}, main),
+    h('div', {class:others.length ? 'fn-post-actions has-more' : 'fn-post-actions'}, actions),
+  ]);
 }
 
 // Give this dynamic subtree its own Vue render scope. The upstream compiled
 // block otherwise updates the header count but skips newly appended posts.
 export const ChannelNotice = {
-  props: ['makeNode', 'group', 'loadMore'],
-  render() { return notice(this.makeNode, this.group, this.loadMore); },
+  props: ['makeNode', 'group', 'loadMore', 'imageSrc'],
+  render() { return notice(this.makeNode, this.group, this.loadMore, this.imageSrc); },
 };
 
-export function notice(h, group, loadMore) {
+export function notice(h, group, loadMore, imageSrc) {
   const meta = group.fnChannel;
   if (!meta || !validId.test(group.id)) return null;
   const url = 'https://t.me/' + group.id;
@@ -149,28 +202,31 @@ export function notice(h, group, loadMore) {
     style: 'color:' + primary + ';overflow-wrap:anywhere'}, String(text));
   const posts = (Array.isArray(meta.posts) ? meta.posts : []).filter(post => /^\d{1,20}$/.test(post?.messageId));
   const cards = posts.filter(post => Array.isArray(post.links) && post.links.length)
-    .map(post => postCard(h, post, url)).filter(Boolean);
+    .map(post => postCard(h, post, url, imageSrc)).filter(Boolean);
   const mixed = group.list.length > 0;
-  if (mixed && !cards.length) return null;
+  if (mixed && !cards.length && !meta.account) return null;
   const children = [];
+  if (meta.account?.handle) {
+    children.push(h('fn-telegram-source', {key:meta.account.handle, group}, '通过已绑定的 Telegram 账号读取'));
+  }
   if (cards.length) {
-    const grid = h('section', {class:'fn-external-posts', style:'display:grid;gap:12px;margin-top:10px;' +
-      'grid-template-columns:repeat(auto-fill,minmax(min(100%,310px),1fr))'}, cards);
-    const label = cards.length + ' 条帖子含外链，仅可打开，不能一键转存';
+    const grid = h('section', {class:'fn-external-posts'}, cards);
+    const label = cards.length + ' 条帖子含外链 · 不支持一键转存';
     if (mixed) {
       children.push(h('details', {}, [h('summary', {style:'cursor:pointer'}, label), grid]));
     } else {
-      children.push(h('div', {style:'display:flex;justify-content:space-between;gap:6px;flex-wrap:wrap'}, [
-        h('span', {}, label), link(url, '在 Telegram 打开频道'),
+      children.push(h('div', {class:'fn-post-heading'}, [
+        h('span', {}, label), link(url, '打开频道 ↗'),
       ]), grid);
     }
-  } else {
+  } else if (!mixed) {
     const state = meta.state === 'external' ? 'no_links' : meta.state;
-    const message = (messages[state] || messages.failed)[1];
+    const message = meta.account?.error ? accountMessage(meta.account.error) :
+      meta.account && state === 'empty' ? '此账号未读到频道消息。' : (messages[state] || messages.failed)[1];
     children.push(h('p', {style:'margin:0 0 6px'}, (state === 'no_links' ? meta.count + ' ' : '') + message),
       link(url, '在 Telegram 打开频道'));
   }
-  if (posts.length && !mixed) {
+  if (posts.length > cards.length && !mixed) {
     children.push(h('details', {style:'margin-top:8px'}, [
       h('summary', {style:'cursor:pointer'}, '查看公开原帖（' + posts.length + '）'),
       h('ol', {style:'padding-left:1.8em;margin:6px 0'}, posts.map(post =>
@@ -182,6 +238,6 @@ export function notice(h, group, loadMore) {
       style: 'margin-top:14px;padding:7px 16px;color:inherit;background:transparent;border:1px solid #aaa;border-radius:18px'},
     group.loading ? '正在加载…' : '加载更多'));
   }
-  return h('div', {class: 'fn-channel-notice', style: 'padding:12px 16px;line-height:1.6;font-size:14px;white-space:normal'},
+  return h('div', {class: 'fn-channel-notice'},
     children);
 }

@@ -20,6 +20,19 @@ shipped in `vendor/python/<package>.dist-info/`.
 | [propcache](https://github.com/aio-libs/propcache) | 0.5.4 | Apache-2.0 | `62c60aec739ed001…` |
 | [typing_extensions](https://github.com/python/typing_extensions) | 4.16.0 | PSF-2.0 | `481caa481374e813…` |
 | [yarl](https://github.com/aio-libs/yarl) | 1.25.1 | Apache-2.0 | `681c758b0490f9e9…` |
+| [Telethon](https://pypi.org/project/Telethon/) | 1.46.0 | MIT | `c56e55e4a1f95fde…` |
+| [rsa](https://pypi.org/project/rsa/) | 4.9.1 | Apache-2.0 | `68635866661c6836…` |
+| [pyasn1](https://pypi.org/project/pyasn1/) | 0.6.5 | BSD-2-Clause | `4017b0fce125096b…` |
+| [segno](https://pypi.org/project/segno/) | 1.6.6 | BSD-3-Clause | `28c7d081ed0cf935…` |
+| [python-socks](https://pypi.org/project/python-socks/) | 3.2.2 | Apache-2.0 | `e0d464617bc24fb9…` |
+
+[pyaes 1.6.1](https://pypi.org/project/pyaes/1.6.1/) is distributed as a source
+archive (SHA-256 `02c1b1405c38d3c3…`). The packager extracts only its four Python
+modules and the MIT license to `vendor/python/pyaes/`. It never runs setup.py.
+
+The optional Telegram integration uses [Telegram's API](https://core.telegram.org/api/terms).
+CloudSaver is an unofficial client. Each operator supplies their own application credentials.
+The releases do not include any Telegram application ID, API hash or user session.
 
 ## Official CloudSaver logo
 

@@ -4,27 +4,29 @@
 
 [CloudSaver For FNOS](https://github.com/CyberShadowX/CloudSaver-For-FNOS) 是本 GitHub 项目的名称。安装到 NAS 的应用始终名为 **CloudSaver**，包括应用中心、桌面图标、网页左上角、浏览器标题和安装名称；使用官方蓝色 CS 图标。个人频道与其他设置保存在设备自己的数据目录。
 
-已上架**飞牛应用中心**（搜索 CloudSaver 即可安装）。**1.1.0 起不再需要注册码**：安装时在向导里设置登录用户名和密码，装好直接登录；忘记密码在「应用中心 → CloudSaver → 设置」重设。同时提供 x86 与 ARM 两个安装包。应用以飞牛专用账户运行（不使用 root），安装包使用飞牛开发者证书签名。[验收范围与限制](docs/VALIDATION.md) · [v1.1.2 发行说明](RELEASE_NOTES.md)
+已上架**飞牛应用中心**（搜索 CloudSaver 即可安装）。**1.1.0 起不再需要注册码**：安装时在向导里设置登录用户名和密码，装好直接登录；忘记密码在「应用中心 → CloudSaver → 设置」重设。同时提供 x86 与 ARM 两个安装包。应用以飞牛专用账户运行（不使用 root），安装包使用飞牛开发者证书签名。[验收范围与限制](docs/VALIDATION.md) · [v1.1.3 发行说明](RELEASE_NOTES.md)
 
 | 项目 | 当前版本 |
 | --- | --- |
-| 封装版本 | `1.1.2` |
+| 封装版本 | `1.1.3` |
 | 固定上游版本 | CloudSaver `0.9.3` |
-| 平台 | fnOS `1.2.1202` 或以上；x86_64（`CloudSaver-1.1.2-x86.fpk`）与 ARM64 / aarch64（`CloudSaver-1.1.2-arm.fpk`，使用官方 arm64 镜像，尚未在 ARM 实机验收，问题请提 Issue） |
+| 平台 | fnOS `1.2.1202` 或以上；x86_64（`CloudSaver-1.1.3-x86.fpk`）与 ARM64 / aarch64（`CloudSaver-1.1.3-arm.fpk`，使用官方 arm64 镜像，尚未在 ARM 实机验收，问题请提 Issue） |
 | 登录账号 | 安装向导设置，无注册码；「应用中心 → CloudSaver → 设置」可重设 |
 | 运行身份 | 飞牛为本应用创建的 `CloudSaver` 账户（`run-as=package`） |
 | 网页入口 | HTTP `8008`，从飞牛桌面图标打开 |
 | 内部后端 | `127.0.0.1:18009` |
 | 应用标识 | `CloudSaver` |
 
-## 1.1.2 在最新资源中打开频道外链
+## 1.1.3 外链图文卡片与可选的 Telegram 扫码登录
 
-升级后重新打开网页，进入「资源搜索」，点击「最新资源」刷新。手机端点击「刷新」。页面按配置顺序列出所有已启用频道，桌面端同时显示各类频道数量。桌面左下角显示「飞牛 1.1.2」，悬停可查看上游版本 `0.9.3`。应用中心的安装版本以设备实际显示为准。
+升级后重新打开网页，进入「资源搜索」，点击「最新资源」刷新。手机端点击「刷新」。页面按配置顺序列出所有已启用频道，桌面端同时显示各类频道数量。桌面左下角显示「飞牛 1.1.3」，悬停可查看上游版本 `0.9.3`。应用中心的安装版本以设备实际显示为准。
 
-- 展开仅含外链的频道，可以直接打开公开消息里的 Telegraph 文章、Telegram 应用和网页链接。卡片展示发帖者给出的按钮文字与目标域名。点击「更多链接」查看其余网址。
+- 展开仅含外链的频道，卡片按原帖展示配图、标题、发布时间、简介和目标域名。配图跟随现有图片直连或代理设置。原帖没有图片或加载失败时，文字和链接仍可用。
+- 主按钮沿用原帖的首个链接文字。点击「更多链接」可展开其余入口，点击「查看原帖」可查看完整消息。
 - 同一频道有网盘资源和普通外链时，外链收在单独的折叠区。普通外链只供打开，不参与一键转存。移动云盘与影巢分享链接继续按原有规则识别。
 - 公开消息里没有匹配链接时，展开频道可查看公开原帖。有更早的消息时可以继续加载。
-- 「无公开预览」表示频道存在，但 Telegram 没有返回公开消息。可在 Telegram 客户端查看。这类频道不会进入「删除异常频道」列表。
+- 「无公开预览」表示频道存在，但 Telegram 没有返回公开消息。这类频道不会进入「删除异常频道」列表。管理员可以在「搜索频道」选择[扫码登录](docs/USER_GUIDE.md#telegram-扫码登录)，让自己的账号读取已启用且无公开预览的频道。正常的公开频道仍使用网页。网络错误、空页和关键词未命中不会触发账号读取。
+- 这是非官方客户端。绑定需要自己的 [Telegram 应用参数](https://my.telegram.org/apps)，建议用专用账号。用户会话保存在本机应用私有目录，可随时退出。
 - 关键词搜索继续只展示匹配项。详见[使用指南](docs/USER_GUIDE.md#搜索频道与-pansou)。
 
 ## 原生运行方式
@@ -89,12 +91,13 @@ FPK 从明确的程序文件白名单构建，个人配置在安装设备上另�
 使用 Python `3.11+` 和 Node.js `18.20+`，先安装与安装包完全相同的纯 Python 依赖，再运行测试：
 
 ```powershell
-python -m pip install --require-hashes --only-binary=:all: -r requirements-test.txt
+python tools/prepare_test_env.py
+$env:PYTHONPATH=(Resolve-Path work/pinned-python).Path
 $env:AIOHTTP_NO_EXTENSIONS=1; python -m unittest discover -s tests -q
 python tools/build_package.py --fnpack 'F:\path\to\fnpack-1.3.4-windows-amd64' --key developer.key --cert developer.crt
 ```
 
-构建器只接受官方 fnpack `1.3.4`（Windows 或 Linux x86 版本，SHA-256 固定在 [build_package.py](tools/build_package.py)），按清单下载并校验依赖 wheel，用开发者证书签名，并原样发布 fnpack 的签名输出。默认一次构建 x86 与 ARM 两个包（可用 `--platform x86` 或 `--platform arm` 只构建一个），两者只有平台声明和固定的上游镜像不同。没有证书时可加 `--nosign` 生成仅供本地测试的 `*-unsigned-test.fpk`，该包不能上架。构建输出为 `dist/CloudSaver-1.1.2-x86.fpk`、`dist/CloudSaver-1.1.2-arm.fpk`、`dist/build-inventory.json` 和 `dist/SHA256SUMS.txt`。Windows 上的 Linux 专属测试会跳过，源码测试通过不能替代目标 NAS 实测。
+构建器只接受官方 fnpack `1.3.4`（Windows 或 Linux x86 版本，SHA-256 固定在 [build_package.py](tools/build_package.py)），按清单下载并校验依赖 wheel 和 pyaes 源码包，用开发者证书签名，并原样发布 fnpack 的签名输出。默认一次构建 x86 与 ARM 两个包（可用 `--platform x86` 或 `--platform arm` 只构建一个），两者只有平台声明和固定的上游镜像不同。没有证书时可加 `--nosign` 生成仅供本地测试的 `*-unsigned-test.fpk`，该包不能上架。构建输出为 `dist/CloudSaver-1.1.3-x86.fpk`、`dist/CloudSaver-1.1.3-arm.fpk`、`dist/build-inventory.json` 和 `dist/SHA256SUMS.txt`。Windows 上的 Linux 专属测试会跳过，源码测试通过不能替代目标 NAS 实测。
 
 ## 更新与恢复
 

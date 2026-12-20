@@ -1,8 +1,8 @@
 """Build the signed native FPKs (x86 and arm) from an explicit, configuration-free allowlist.
 
 The package runs as the dedicated fnOS package user (``run-as=package``). Its only
-third-party Python code is the pinned pure-Python aiohttp stack listed in
-``vendor/python-wheels.json``; every wheel is verified by SHA-256 before use. The
+third-party Python code is the pinned pure-Python stack listed in
+``vendor/python-wheels.json``; every archive is verified by SHA-256 before use. The
 official CloudSaver program is not redistributed: each FPK only declares the pinned
 image for its CPU in ``upstream.json`` and the installing device downloads it.
 fnpack's own output is published unchanged because it carries the developer signature.
@@ -40,7 +40,9 @@ FNPACK_SHA256 = {
 SOURCES = (
     "runtime/supervisor.py", "runtime/loopback.cjs", "runtime/branding.js", "runtime/lifecycle.py",
     "runtime/VERSION", "runtime/channels.cjs", "runtime/channel_links.cjs",
-    "runtime/channel_assets.py", "runtime/channel_view.mjs",
+    "runtime/channel_assets.py", "runtime/channel_view.mjs", "runtime/channel_view.css",
+    "runtime/telegram_gateway.py", "runtime/telegram_account.py", "runtime/telegram_reader.py",
+    "runtime/telegram_bridge.cjs", "runtime/telegram_ui.mjs", "runtime/telegram_ui.css",
     "runtime/account.py", "runtime/account.cjs",
     "tools/setup_runtime.py", "tools/fetch_image.py", "tools/extract_runtime.py",
     "tools/config_integrity.py", "tools/snapshot_state.py", "LICENSE",
@@ -62,8 +64,9 @@ DESCRIPTION = (
     "提供 x86 与 ARM 版本。搜索依赖 Telegram 公开频道，国内网络需在 CloudSaver「系统设置 → 代理设置」填写代理。"
 )
 CHANGELOG = (
-    "最新资源列出全部已启用频道，支持直接打开公开帖子正文与按钮中的普通外链。"
-    "外链显示目标域名，与网盘转存分开。频道存在但无公开预览时单独提示，避免误删。"
+    "最新资源中的外链帖子改用图文卡片，显示原帖配图、发布时间、简介和目标域名。"
+    "普通外链可打开或查看原帖，不参与网盘转存。"
+    "新增可选的 Telegram 扫码登录。默认使用公开网页，仅对已启用且无公开预览的频道尝试用绑定账号读取。"
     "升级后请重新打开网页并刷新最新资源。沿用原账号和配置，无需注册码。"
 )
 INSTALL_WIZARD = [
@@ -207,8 +210,29 @@ def wheel_payload(raw: bytes) -> dict[str, bytes]:
     return files
 
 
+def source_manifest() -> dict | None:
+    item = json.loads((ROOT / WHEEL_MANIFEST).read_text(encoding="utf-8")).get("source")
+    if item is not None and (item["file"] != "pyaes-1.6.1.tar.gz" or
+            not re.fullmatch(r"[0-9a-f]{64}", item["sha256"]) or
+            not re.fullmatch(r"https://files\.pythonhosted\.org/packages/[0-9a-f/]+/pyaes-1\.6\.1\.tar\.gz", item["url"])):
+        raise ValueError("Invalid pinned source archive")
+    return item
+
+
+def source_payload(raw: bytes) -> dict[str, bytes]:
+    # PyPI only publishes a source tarball here. Never execute setup.py.
+    archive = archive_files(raw)
+    names = ("__init__.py", "aes.py", "blockfeeder.py", "util.py")
+    files = {VENDOR_PREFIX + "pyaes/" + name: archive["pyaes-1.6.1/pyaes/" + name] for name in names}
+    files[VENDOR_PREFIX + "pyaes/LICENSE.txt"] = archive["pyaes-1.6.1/LICENSE.txt"]
+    return files
+
+
 def vendored_files(cache: Path) -> dict[str, bytes]:
     files = {}
+    source = source_manifest()
+    if source:
+        files.update(source_payload(obtain_wheel(source, cache)))
     for item in wheel_manifest():
         for name, content in wheel_payload(obtain_wheel(item, cache)).items():
             if name in files:
@@ -341,6 +365,7 @@ def verify_fpk(path: Path, expected_payload: dict[str, bytes], *, signed: bool) 
             "size": path.stat().st_size, "sha256": digest(path), "signed": signed, "run_as": "package",
             "official_program_bundled": False, "official_image_id": metadata["image_id"],
             "personal_configuration_bundled": False,
+            "vendored_source": source_manifest(),
             "vendored_wheels": [{key: item[key] for key in ("name", "version", "license", "sha256")}
                                 for item in wheel_manifest()],
             "files": [{"path": name, "size": len(value), "sha256": hashlib.sha256(value).hexdigest()}

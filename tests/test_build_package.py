@@ -131,6 +131,8 @@ class FpkFormatTests(unittest.TestCase):
         self.assertIn("注册码", manifest["changelog"])
         self.assertIn("无公开预览", manifest["changelog"])
         self.assertIn("普通外链", manifest["changelog"])
+        self.assertIn("图文卡片", manifest["changelog"])
+        self.assertIn("扫码登录", manifest["changelog"])
         for wizard in ("wizard/install", "wizard/config"):
             fields = {item.get("field"): item for step in json.loads(outer[wizard]) for item in step["items"]}
             self.assertEqual(fields["wizard_username"]["type"], "text")
@@ -148,7 +150,7 @@ class FpkFormatTests(unittest.TestCase):
             "defaults": {"run-as": "package"}, "username": "CloudSaver", "groupname": "CloudSaver"})
         payload = build_package.archive_files(outer["app.tgz"])
         self.assertEqual(payload["runtime/VERSION"].decode("ascii").strip(), manifest["version"])
-        for module in ("channels.cjs", "channel_links.cjs", "channel_assets.py", "channel_view.mjs"):
+        for module in ("channels.cjs", "channel_links.cjs", "channel_assets.py", "channel_view.mjs", "channel_view.css"):
             self.assertIn("runtime/" + module, payload)
         self.assertEqual(payload["vendor/python/demo/__init__.py"], b"VALUE = 1\n")
         self.assertIn("vendor/python/demo-1.0.dist-info/licenses/LICENSE", payload)
@@ -232,7 +234,16 @@ class FpkFormatTests(unittest.TestCase):
         wheels = build_package.wheel_manifest()
         names = {item["name"] for item in wheels}
         self.assertTrue({"aiohttp", "yarl", "multidict", "propcache", "frozenlist", "aiosignal",
-                         "attrs", "aiohappyeyeballs", "idna", "typing_extensions"} <= names)
+                         "attrs", "aiohappyeyeballs", "idna", "typing_extensions", "telethon", "segno",
+                         "python_socks", "pyasn1", "rsa"} <= names)
+        source = build_package.source_manifest()
+        self.assertEqual((source["name"], source["version"], source["license"]), ("pyaes", "1.6.1", "MIT"))
+        files = {"pyaes-1.6.1/" + path: b"fixture" for path in
+                 ("setup.py", "pyaes/__init__.py", "pyaes/aes.py", "pyaes/blockfeeder.py", "pyaes/util.py",
+                  "LICENSE.txt", "pyaes/extra.py")}
+        payload = build_package.source_payload(build_package.tar_bytes(files, compressed=True))
+        self.assertEqual(set(payload), {"vendor/python/pyaes/" + name for name in
+                                         ("__init__.py", "aes.py", "blockfeeder.py", "util.py", "LICENSE.txt")})
         for item in wheels:
             self.assertTrue(item["file"].endswith("-py3-none-any.whl"))
             self.assertTrue(item["license"])

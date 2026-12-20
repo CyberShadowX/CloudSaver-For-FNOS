@@ -2,9 +2,8 @@
 
 The official program is obtained separately, not bundled by this module. The
 caller prepares its configuration/data links and launches this supervisor as
-the dedicated application user. No migrations are created here; the only
-credential it handles is the login account requested by the fnOS wizard
-(see account.py), applied through the official program on the loopback backend.
+the dedicated application user. The fnOS account is applied through the loopback
+backend. Optional Telegram sessions are managed separately by telegram_gateway.py.
 """
 from __future__ import annotations
 
@@ -195,6 +194,7 @@ class Config:
         environment.update(PORT=str(self.backend_port), NODE_ENV=self.node_env,
                            DOTENV_CONFIG_PATH=str(self.runtime / "app/config/env"),
                            CLOUDSAVER_BACKEND_PORT=str(self.backend_port),
+                           CLOUDSAVER_NATIVE_PORT=str(self.port),
                            CLOUDSAVER_NODE_LAUNCHER=str(self.node_launcher()),
                            NODE_TLS_REJECT_UNAUTHORIZED="1")
         ca = Path("/etc/ssl/certs/ca-certificates.crt")
@@ -438,8 +438,15 @@ def create_app(frontend: Path, backend_port: int, logger: logging.Logger, var: P
     branding_script = _small_asset(branding_source)
     if not branding_script:
         raise ValueError("Native branding script is unavailable")
-    channel_scripts = channel_assets.prepare(root)
+    channel_files = channel_assets.prepare(root)
     session = None
+    telegram = None
+    if var is not None and channel_files:
+        if __package__:
+            from . import telegram_gateway
+        else:
+            import telegram_gateway
+        telegram = telegram_gateway.TelegramGateway(var, backend_port)
 
     @web.middleware
     async def guarded_errors(request, handler):
@@ -467,6 +474,8 @@ def create_app(frontend: Path, backend_port: int, logger: logging.Logger, var: P
         )
 
     async def close_session(_app):
+        if telegram:
+            await telegram.account.close()
         if session is not None:
             await session.close()
 
@@ -543,6 +552,7 @@ def create_app(frontend: Path, backend_port: int, logger: logging.Logger, var: P
         if request.headers.get("Upgrade", "").lower() == "websocket":
             return await websocket(request, target, headers)
         response = None
+        ticket = telegram.begin(request, headers) if telegram else None
         try:
             async with session.request(
                 request.method, target, headers=headers,
@@ -551,6 +561,8 @@ def create_app(frontend: Path, backend_port: int, logger: logging.Logger, var: P
             ) as upstream:
                 response = web.StreamResponse(status=upstream.status, reason=upstream.reason,
                                               headers=filtered_headers(upstream.headers))
+                if ticket:
+                    response.headers["Cache-Control"] = "private, no-store"
                 await response.prepare(request)
                 async for chunk in upstream.content.iter_chunked(65536):
                     await response.write(chunk)
@@ -562,8 +574,13 @@ def create_app(frontend: Path, backend_port: int, logger: logging.Logger, var: P
                 response.force_close()
                 return response
             return web.Response(status=502, text="Backend unavailable")
+        finally:
+            if ticket:
+                telegram.pending.pop(ticket, None)
 
     async def dispatch(request):
+        if telegram and request.path.startswith(telegram_gateway.PREFIX):
+            return await telegram.handle(request, session)
         if request.path == "/__native_health":
             if request.method not in ("GET", "HEAD"):
                 raise web.HTTPMethodNotAllowed(request.method, ["GET", "HEAD"])
@@ -584,8 +601,9 @@ def create_app(frontend: Path, backend_port: int, logger: logging.Logger, var: P
         if request.path == BRANDING_SCRIPT_URL:
             return web.Response(body=branding_script, content_type="application/javascript", charset="utf-8",
                                 headers={"Cache-Control": "no-cache", "X-Content-Type-Options": "nosniff"})
-        if request.path in channel_scripts:
-            return web.Response(body=channel_scripts[request.path], content_type="application/javascript",
+        if request.path in channel_files:
+            mime = "text/css" if request.path.endswith(".css") else "application/javascript"
+            return web.Response(body=channel_files[request.path], content_type=mime,
                                 charset="utf-8", headers={"Cache-Control": "no-cache",
                                                          "X-Content-Type-Options": "nosniff"})
         try:

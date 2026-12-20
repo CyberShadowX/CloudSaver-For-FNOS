@@ -42,7 +42,8 @@ test('post links prefer keyboard buttons and exclude boilerplate, duplicates and
 });
 
 // Minimal selector fixture. Keep tests independent of the vendor's Cheerio.
-function publicPost({header = '@primary', owner = 'alias', quote = 'Series 2\n   12 episodes'} = {}) {
+function publicPost({header = '@primary', owner = 'alias', quote = 'Series 2\n   12 episodes',
+  image = '', text = ''} = {}) {
   const root = {};
   const child = (href, label, parent = root) => ({
     attr: () => href, text: () => label, closest: () => [parent],
@@ -55,10 +56,18 @@ function publicPost({header = '@primary', owner = 'alias', quote = 'Series 2\n  
       child('https://example.org/nested', 'Nested', {}),
     ],
     '.tgme_widget_message_text blockquote': [child('', quote)],
+    '.tgme_widget_message_photo_wrap, .tgme_widget_message_video_thumb, .link_preview_image': [
+      child("background-image:url('https://cdn5.telesco.pe/file/nested.jpg')", '', {}),
+      child("width:500px;background-image:url('" + image + "')"),
+    ],
+    '.tgme_widget_message_text': [{...child('', text), clone() {
+      return {text: () => text, find: selector => selector === 'br'
+        ? {replaceWith: value => assert.equal(value, '\n')} : {remove() {}}};
+    }}],
   };
   root.attr = () => 'alias/98';
   root.parents = () => [];
-  root.find = selector => ({first: () => fields[selector][0], toArray: () => fields[selector]});
+  root.find = selector => ({first: () => fields[selector]?.[0], toArray: () => fields[selector] || []});
   return selector => {
     if (selector === '.tgme_channel_info_header_username') return {first: () => child('', header)};
     if (selector === '.tgme_widget_message[data-post]') return {each: fn => fn(0, root)};
@@ -87,6 +96,30 @@ test('extract only the matching post and keep its external links separate from n
   assert.equal(urlQuote.get('98').excerpt, undefined);
 });
 
+test('external preview uses the same owner, an approved CDN and short plain message fields only', () => {
+  const item = {messageId: '98', title: 'Season &amp; Episode', cloudLinks: [],
+    pubDate:'2026-12-20T06:25:38+00:00', content: '<img src="https://example.net/track">'};
+  const image = 'https://cdn4.telesco.pe/file/ABcd2_3-xyz.jpg';
+  const text = ['Season & Episode','评分：7.7','类型：剧情','主演：甲 / 乙','链接：https://site.example/item',
+    '标签: #剧集','投稿：@somebot','出生地：None','📢 👥 🔍','机场：example'].join('\n');
+  const details = extractLinks(publicPost({image, text}), 'Primary', [item]);
+  const {fnChannel} = latestGroup({id:'Primary'}, {items:[item], fnLinks:details}, {list:[]});
+  const [preview] = fnChannel.posts;
+  assert.equal(preview.image, image);
+  assert.equal(preview.published, Date.parse(item.pubDate));
+  assert.equal(preview.description, '评分：7.7\n类型：剧情\n主演：甲 / 乙');
+  assert.equal(preview.title, 'Season & Episode');
+  assert.equal(preview.excerpt, 'Series 2 12 episodes');
+  assert.equal(preview.content, undefined);
+  for (const bad of ['', 'https://evil.example/track.jpg', 'https://cdn1.telesco.pe.evil.example/file/abc.jpg',
+    'https://user@cdn1.telesco.pe/file/t.jpg', 'https://cdn1.telesco.pe/file/../../private.jpg',
+    'https://cdn1.telesco.pe/file/img.svg', 'http://cdn1.telesco.pe/file/file.jpg']) {
+    const result = extractLinks(publicPost({image:bad}), 'Primary', [item]).get('98');
+    assert.equal(result.image, undefined);
+    assert.equal(result.links.length, 2);
+  }
+});
+
 function page({subscribers = '10 123 subscribers', name = 'Sample', id = 'demo_1'} = {}) {
   const nodes = {
     '.tgme_page_extra': subscribers, '.tgme_page_title': name,
@@ -104,7 +137,7 @@ test('a matching subscriber profile is different from a contact, group or unrela
   }
 });
 
-function vendor() {
+function vendor(publicHtml) {
   const config = {cloudPatterns: {
     yidong: /https?:\/\/caiyun\.139\.com\/[^\s<>"]+/g,
     hdhive: /https?:\/\/hdhive\.(?:online|com)\/[^\s<>"]+/g,
@@ -116,7 +149,7 @@ function vendor() {
         interceptors: {response: {use: fn => handlers.push(fn)}},
         async get(url) {
           if (url.includes('offline')) throw new Error('disconnected');
-          const data = url.includes('demo_1') ? 'tgme_page_extra' : 'contact';
+          const data = publicHtml?.(url) ?? (url.includes('demo_1') ? 'tgme_page_extra' : 'contact');
           let response = {data, config: {url, baseURL}, status: 200};
           await new Promise(resolve => setImmediate(resolve));
           for (const fn of handlers) response = await fn(response);
@@ -280,6 +313,37 @@ function flatten(node) {
   return [node, ...(Array.isArray(node.children) ? node.children.flatMap(flatten) : [])];
 }
 
+test('image rendering honors the existing proxy toggle and ignores tampered cached posters', async () => {
+  const {notice} = await import('../runtime/channel_view.mjs');
+  const original = 'https://cdn5.telesco.pe/file/cover.jpg';
+  const calls = [];
+  const imageSrc = src => { calls.push(src); return '/api/tele-images/?url=' + encodeURIComponent(src); };
+  const show = image => flatten(notice(h, {id:'demo', list:[], fnChannel:{state:'external', posts:[{
+    messageId:'7', title:'Example', published:Date.parse('2026-12-20T12:02:10Z'), description:'<b>plain text</b>',
+    image, links:[{label:'查看资源',url:'https://telegra.ph/example'}, {label:'更多', url:'https://example.org'}],
+  }]}}, null, imageSrc));
+  const nodes = show(original);
+  const picture = nodes.find(n => n.tag === 'img');
+  assert.equal(picture.props.src, '/api/tele-images/?url=' + encodeURIComponent(original));
+  assert.equal(picture.props.referrerpolicy, 'no-referrer');
+  assert.equal(picture.props.loading, 'lazy');
+  const element = {hidden:false};
+  picture.props.onError({currentTarget:element});
+  assert.equal(element.hidden, true);
+  assert.ok(nodes.some(n => n.tag === 'time' && n.props.datetime === '2026-12-20T12:02:10.000Z'));
+  assert.ok(nodes.some(n => n.tag === 'p' && n.children === '<b>plain text</b>'));
+  assert.ok(nodes.some(n => n.props.href === 'https://t.me/demo/7'));
+  assert.ok(nodes.some(n => n.tag === 'summary' && n.children.includes('更多链接')));
+  assert.ok(!nodes.some(n => 'innerHTML' in n.props));
+  for (const value of [null, 'data:image/svg+xml,x', 'https://127.0.0.1/a.jpg', 'https://evil.example/photo.jpg',
+    original + '?next=https://site.example/', original + '#fragment', 'https://cdn1.telesco.pe/file/../bad.jpg']) {
+    const fallback = show(value);
+    assert.ok(!fallback.some(n => n.tag === 'img'));
+    assert.equal(fallback.filter(n => n.props.class === 'fn-external-link').length, 2);
+  }
+  assert.deepEqual(calls, [original]);
+});
+
 test('external links from cache are checked before rendering, with plain text and no transfer actions', async () => {
   const {notice, summary} = await import('../runtime/channel_view.mjs');
   const links = ['javascript:foo()', 'https://127.0.0.1/', 'https://name@host.example/', 'file:///tmp/x',
@@ -325,7 +389,7 @@ test('a sixth page of new links survives older pages, native results and cache r
       }});
     }
     view.remember('cache', {resources: [group]}, {warning: assert.fail});
-    assert.equal(cached.fnView, 2);
+    assert.equal(cached.fnView, 3);
     assert.equal(cached.list[0].fnChannel.posts.length, 120);
     assert.equal(cached.list[0].fnChannel.posts.at(-1).messageId, '31');
     assert.equal(view.count(group), ' · ' + (allExternal ? 120 : 20) + ' 条外链帖');
@@ -339,4 +403,69 @@ test('a sixth page of new links survives older pages, native results and cache r
   let warning;
   view.remember('cache', {resources: cached.list}, {warning: msg => { warning = msg; }});
   assert.match(warning, /未能缓存/);
+});
+
+test('only a verified profile without an unfiltered preview triggers the account', async t => {
+  const bridge = require('../runtime/telegram_bridge.cjs');
+  const history = t.mock.method(bridge, 'history', async () => ({error: 'network'}));
+  const {search, service, normalizer} = vendor();
+  await search.searchInWeb('/demo_1?');
+  t.mock.method(bridge, 'active', () => true);
+  await service.checkSearchChannel(42, 1, 'demo_1');
+  await Promise.all(['/absent', '/offline', '/demo_11?'].map(path => search.searchInWeb(path)));
+  const publicSource = vendor(url => url.includes('?') ? 'tgme_page_extra' : 'data-post="demo_1/5"');
+  await publicSource.search.searchInWeb('/demo_1?q=nohit');
+  await publicSource.search.searchInWeb('/demo_1?before=4');
+  for (const html of ['tgme_channel_info', 'data-post="demo_1/5"', 'tgme_page_extra data-post=']) {
+    await vendor(() => html).search.searchInWeb('/demo_1?');
+  }
+  assert.equal(history.mock.callCount(), 0);
+  const view = await import('../runtime/channel_view.mjs');
+  for (const keyword of ['', 'term']) {
+    const page = await search.searchInWeb('/demo_1?q=' + keyword);
+    const result = normalizer.normalizeSearchResult({id:'demo_1',name:'Channel'}, page, keyword);
+    assert.equal(result.fnChannel.account.error, 'network');
+    assert.match(view.pageWarning(result, keyword), /Telegram/);
+  }
+  assert.deepEqual(history.mock.calls.map(call => call.arguments), [['demo_1'], ['demo_1']]);
+});
+
+test('account messages enter the official parser as escaped text with validated buttons', () => {
+  const {markup} = require('../runtime/telegram_bridge.cjs');
+  const row = {id:'31', date:'2026-01-01T00:00:00Z', text:'Title\n<script>test</script>\nhttps://pan.quark.cn/s/X',
+    urls:[['<svg>', 'javascript:test'], ['news', 'https://example.org/?n=2&a=3']],
+    buttons:[['Details', 'https://telegra.ph/abc'], ['private','http://localhost/']]};
+  assert.equal(markup('bad/channel', [row]), '');
+  assert.equal(markup('channel', [{...row,id:'bad'}]), '');
+  const html = markup('demo', [row, {...row, id:'22'}]);
+  assert.ok(html.indexOf('demo/22') < html.indexOf('demo/31'));
+  assert.match(html, /&lt;script&gt;test&lt;\/script&gt;/);
+  assert.match(html, /href="https:\/\/pan.quark.cn\/s\/X"/);
+  assert.match(html, /inline_button">Details/);
+  assert.match(html, /n=2&amp;a=3/);
+  assert.doesNotMatch(html, /localhost|<script|javascript:|<svg/);
+});
+
+test('private results stay out of both stores even after public refresh and pagination', async t => {
+  const view = await import('../runtime/channel_view.mjs?private');
+  const changed = [];
+  const oldLocal = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  const oldSession = Object.getOwnPropertyDescriptor(globalThis, 'sessionStorage');
+  t.after(() => {
+    for (const [name, old] of [['localStorage',oldLocal], ['sessionStorage',oldSession]]) {
+      if (old) Object.defineProperty(globalThis, name, old);
+      else delete globalThis[name];
+    }
+  });
+  for (const db of ['localStorage','sessionStorage']) Object.defineProperty(globalThis, db, {
+    configurable:true, value:{removeItem:k=>changed.push(k),setItem:()=>assert.fail('unexpected persistent write')},
+  });
+  const account = {handle:'internal'};
+  const group = {list:[{}], fnChannel:{state:'native',account}};
+  assert.equal(view.privateLinkCache([]), false);
+  view.remember('last_resource_list', {resources:[group]});
+  assert.deepEqual(new Set(changed), new Set(['last_resource_list','cloud_link_validity_cache_v1']));
+  assert.equal(view.privateLinkCache([]), true);
+  assert.equal(view.privateLinkCache([{list:[{}]}]), true);
+  assert.deepEqual(view.pageNotice(group, {list:[{}]}).account, account);
 });

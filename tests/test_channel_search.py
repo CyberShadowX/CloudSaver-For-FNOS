@@ -42,17 +42,30 @@ class ChannelSearchTests(unittest.TestCase):
             with patch.dict(a.DIGESTS, digests):
                 result = a.prepare(root)
                 self.assertIn(a.HELPER_URL, result)
+                self.assertIn(a.STYLE_URL, result)
+                self.assertIn(a.TELEGRAM_STYLE, result)
+                self.assertIn(a.TELEGRAM_URL, result)
+                for source in (a.DESKTOP, a.MOBILE):
+                    self.assertIn(b'fn-telegram-binding', result["/assets/" + source])
+                for source in (a.HOME, a.MOBILE_HOME):
+                    self.assertIn(b'location.replace("/login")', result["/assets/" + source])
+                self.assertIn(b"fnCS.privateLinkCache", result["/assets/" + a.STORE])
+                self.assertEqual(result["/assets/" + a.STORE].count(b'38000'), 2)
+                self.assertIn(b".fn-external-post", result[a.STYLE_URL])
+                self.assertIn(a.STYLE_URL.encode(), result[a.HELPER_URL])
                 for url, script in result.items():
                     if url != '/sw.js':
                         self.assertIn(hashlib.sha256(script).hexdigest().encode(), result['/sw.js'])
                 self.assertIn(b"fnCS.complete", result["/assets/" + a.STORE])
                 self.assertIn(b"fnCS.remember", result["/assets/" + a.STORE])
-                self.assertIn(b"fnPriorCache:e.fnView!==2||!!r.fnPriorCache", result["/assets/" + a.STORE])
+                self.assertIn(b"fnPriorCache:e.fnView!==3||!!r.fnPriorCache", result["/assets/" + a.STORE])
                 self.assertIn(("飞牛 " + a.VERSION).encode(), result["/assets/" + a.HOME])
                 # Both desktop styles and the mobile tab need a component
                 # render boundary so pagination updates the visible children.
                 self.assertEqual(result["/assets/" + a.CARDS].count(b"fnCS.ChannelNotice"), 2)
                 self.assertEqual(result["/assets/" + a.TABS].count(b"fnCS.ChannelNotice"), 1)
+                self.assertEqual(result["/assets/" + a.CARDS].count(b"imageSrc:ze"), 2)
+                self.assertEqual(result["/assets/" + a.TABS].count(b"imageSrc:Xn"), 1)
                 self.assertIn(b'previewAvailable', result["/assets/" + a.DESKTOP])
                 self.assertIn(b'previewAvailable', result["/assets/" + a.MOBILE])
                 for path, data in files.items():

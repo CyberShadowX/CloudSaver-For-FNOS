@@ -35,8 +35,10 @@ if (!net.Server.prototype[marker]) {
   );
   net.Server.prototype.listen = function (...args) {
     if (args[0] && typeof args[0] === 'object' && isTarget(args[0].port)) {
+      require('./telegram_bridge.cjs').bind(this);
       args[0] = { ...args[0], host: '127.0.0.1' };
     } else if (isTarget(args[0])) {
+      require('./telegram_bridge.cjs').bind(this);
       if (typeof args[1] === 'string') args[1] = '127.0.0.1';
       else args.splice(1, 0, '127.0.0.1');
     }

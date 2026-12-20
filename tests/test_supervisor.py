@@ -782,6 +782,18 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
             response = await self.client.get(path)
             self.assertEqual((await response.json())["path"], path)
 
+    async def test_channel_card_css_and_module_have_correct_content_types(self):
+        assets = native.channel_assets
+        files = {assets.STYLE_URL: b".fn-external-post {}", assets.HELPER_URL: b"export {}"}
+        with patch.object(assets, "prepare", return_value=files):
+            app = native.create_app(self.frontend, self.backend.port, self.logger)
+        async with TestClient(TestServer(app)) as client:
+            for url, mime in [(assets.STYLE_URL, "text/css"), (assets.HELPER_URL, "application/javascript")]:
+                response = await client.get(url)
+                self.assertEqual(response.content_type, mime)
+                self.assertEqual(response.headers["X-Content-Type-Options"], "nosniff")
+                self.assertEqual(await response.read(), files[url])
+
     async def test_static_spa_head_manifest_and_method_boundary(self):
         response = await self.client.get("/resources/page")
         self.assertIn("Synthetic page", await response.text())

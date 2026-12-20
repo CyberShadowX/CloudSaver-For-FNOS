@@ -4,6 +4,7 @@
 // already fetched by CloudSaver, with its own proxy, timeout and authorization.
 const {AsyncLocalStorage} = require('node:async_hooks');
 const {extractLinks} = require('./channel_links.cjs');
+const account = require('./telegram_bridge.cjs');
 const telegram = /^https:\/\/(?:t\.me|telegram\.me)\/s\/?$/i;
 const username = /^[a-zA-Z0-9_]{1,32}$/;
 
@@ -30,10 +31,10 @@ function latestGroup(channel, page, result) {
   for (const item of items) {
     const messageId = String(item.messageId);
     if (!/^\d{1,20}$/.test(messageId)) continue;
-    const {links, excerpt} = page.fnLinks?.get(messageId) || {};
-    if (native && !links?.length) continue;
-    const title = String(item.title || '').replace(/\s+/g, ' ').trim().slice(0, 96);
-    posts.push({messageId, title, ...(links?.length ? {links} : {}), ...(excerpt ? {excerpt} : {})});
+    const preview = page.fnLinks?.get(messageId);
+    if (native && !preview?.links?.length) continue;
+    const title = String(item.title || '').replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim().slice(0, 96);
+    posts.push({messageId, title, ...preview});
   }
   const state = posts.some(post => post.links) ? 'external' :
     items.length ? 'no_links' : page.fnState || 'failed';
@@ -70,7 +71,7 @@ function install(load) {
   function observe(client) {
     if (!client || observed.has(client)) return client;
     observed.add(client);
-    client.interceptors.response.use(response => {
+    client.interceptors.response.use(async response => {
       const context = requests.getStore();
       const html = response.data;
       if (!context || typeof html !== 'string' || response.status !== 200) return response;
@@ -83,6 +84,23 @@ function install(load) {
       if (html.includes('tgme_page_extra') && !html.includes('data-post=')) {
         context.profile = previewProfile(cheerio.load(html), id);
         context.id = id;
+        if (context.search && context.profile && account.active()) {
+          // A keyword miss or a past-the-end page must never trigger account
+          // access on a channel with a working unfiltered public preview.
+          if (/[?&](?:q|before)=[^&]/.test(path)) {
+            const probe = {};
+            try { await requests.run(probe, () => client.get(id)); } catch { return response; }
+            if (!probe.profile || probe.id !== id) return response;
+          }
+          const privatePage = await account.history(id);
+          if (privatePage?.rows) {
+            context.privatePage = privatePage;
+            context.html = account.markup(id, privatePage.rows);
+            response.data = context.html;
+          } else if (privatePage?.error) {
+            context.accountError = privatePage.error;
+          }
+        }
       }
       if (html.includes('tgme_channel_info') && !html.includes('data-post=')) context.empty = true;
       return response;
@@ -105,25 +123,43 @@ function install(load) {
     if (data?.reason !== 'invalid' || !context.profile || context.id !== data.channelId) return result;
     return {...result, data: {...data, valid: true, reason: 'preview_unavailable',
       channelName: context.profile, previewAvailable: false,
-      message: '频道存在，Telegram 未提供公开消息预览，请在客户端查看。'}};
+      message: '频道存在，Telegram 未提供公开预览。绑定账号后可在资源搜索中尝试读取。'}};
   };
 
   const search = Searcher.prototype.searchInWeb;
   Searcher.prototype.searchInWeb = async function (...args) {
     const context = {search: true};
     const result = await requests.run(context, () => search.apply(this, args));
+    const privatePage = context.privatePage;
+    if (privatePage) {
+      const byId = new Map(privatePage.rows.map(row => [row.id, row]));
+      const links = extractLinks(cheerio.load(context.html), context.id, result.items);
+      for (const item of result.items) {
+        const id = String(item.messageId);
+        const cover = byId.get(id)?.cover;
+        if (cover) {
+          item.fnCover = cover;
+          if (links.has(id)) links.get(id).fnCover = cover;
+        }
+      }
+      return {...result, fnLinks: links, fnAccount: {handle:privatePage.handle}, fnState:'empty',
+        hasMore:privatePage.more, nextMessageId:privatePage.next};
+    }
     if (result.items.length) {
       if (!context.html) return result;
       const fnLinks = extractLinks(cheerio.load(context.html), context.id, result.items);
       return fnLinks.size ? {...result, fnLinks} : result;
     }
-    return {...result, fnState: context.profile ? 'limited' : context.empty ? 'empty' : 'failed'};
+    return {...result, fnState: context.profile ? 'limited' : context.empty ? 'empty' : 'failed',
+      ...(context.accountError ? {fnAccount:{error:context.accountError}} : {})};
   };
 
   const normalize = normalizer.normalizeSearchResult;
   normalizer.normalizeSearchResult = function (channel, page, keyword) {
     const result = normalize(channel, page, keyword);
-    return keyword ? result : latestGroup(channel, page, result);
+    const group = keyword && !page.fnAccount?.error ? result : latestGroup(channel, page, result);
+    if (!group || !page.fnAccount) return group;
+    return {...group, fnChannel:{state:'native', ...group.fnChannel, account:page.fnAccount}};
   };
 }
 
