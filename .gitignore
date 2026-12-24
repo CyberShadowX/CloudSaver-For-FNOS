@@ -8,6 +8,8 @@
 *.db
 .env
 .env.*
+/web-companion/extension/device.local.json
+/web-companion/viewer.env
 !.env.example
 __pycache__/
 *.pyc

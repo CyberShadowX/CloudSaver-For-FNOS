@@ -360,18 +360,18 @@ const anchor=(href,classes=['github-link'])=>{
  return element;
 };
 const linkCases=[
- ['https://github.com/jiangrui1994/cloudsaver','https://github.com/jiangrui1994/CloudSaver'],
+ ['https://github.com/jiangrui1994/cloudsaver','https://github.com/CyberShadowX/CloudSaver-For-FNOS'],
  ['https://github.com/CyberShadowX/cLoUdSaVeR/releases/tag/V1?next=%2fcloudsaver#cloudsaver',
   'https://github.com/CyberShadowX/CloudSaver-For-FNOS/releases/tag/V1?next=%2fcloudsaver#cloudsaver'],
  ['https://github.com/JIANGRUI1994/CLOUDSAVER/?q=cloudsaver#cloudsaver',
-  'https://github.com/JIANGRUI1994/CloudSaver/?q=cloudsaver#cloudsaver'],
+  'https://github.com/CyberShadowX/CloudSaver-For-FNOS/?q=cloudsaver#cloudsaver'],
  ['https://github.com/CyberShadowX/cloudsaver?download=cloudsaver#readme',
   'https://github.com/CyberShadowX/CloudSaver-For-FNOS?download=cloudsaver#readme'],
  ['https://github.com/CYBERSHADOWX/CLOUDSAVER-FOR-FNOS/releases?next=CloudSaver#assets',
-  'https://github.com/CYBERSHADOWX/CloudSaver-For-FNOS/releases?next=CloudSaver#assets'],
+  'https://github.com/CyberShadowX/CloudSaver-For-FNOS/releases?next=CloudSaver#assets'],
  ['https://github.com/CyberShadowX/CloudSaver-For-FNOS',
   'https://github.com/CyberShadowX/CloudSaver-For-FNOS'],
- ['https://github.com/jiangrui1994/CloudSaver','https://github.com/jiangrui1994/CloudSaver'],
+ ['https://github.com/jiangrui1994/CloudSaver','https://github.com/CyberShadowX/CloudSaver-For-FNOS'],
  ...[
   null,'/jiangrui1994/cloudsaver','http://github.com/jiangrui1994/cloudsaver',
   'https://github.com.evil.test/jiangrui1994/cloudsaver',
@@ -453,7 +453,7 @@ assert.equal(sidebarLogo.getAttribute('alt'),'CloudSaver Logo');
 assert.equal(loginTitle.textContent,'CloudSaver');
 assert.equal(loginLogo.getAttribute('alt'),'CloudSaver');
 assert.equal(document.title,'CloudSaver');
-assert.equal(links[0].getAttribute('href'),'https://github.com/jiangrui1994/CloudSaver/issues?state=open#top');
+assert.equal(links[0].getAttribute('href'),'https://github.com/CyberShadowX/CloudSaver-For-FNOS/issues?state=open#top');
 const remountedTitle=new Element('CloudSaver For FNOS');
 const remountedContainer=new Element();remountedContainer.heading=remountedTitle;
 const remountedLogo=new Element('', 'CloudSaver For FNOS Logo', ['logo__image']);remountedLogo.container=remountedContainer;
@@ -809,6 +809,21 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
         wrong_method = await self.client.post("/resources/page", data=b"unused")
         self.assertEqual(wrong_method.status, 405)
         await wrong_method.read()
+
+    async def test_share_link_and_static_project_help_use_fnos_repository(self):
+        assets = native.channel_assets
+        url = b'https://github.com/CyberShadowX/CloudSaver-For-FNOS'
+        original = assets.UPSTREAM_URL.encode()
+        (self.frontend / 'index.html').write_bytes(
+            b'<head><meta property="og:url" content="' + original + b'" /></head><body>' + original + b'</body>')
+        body = await (await self.client.get('/')).read()
+        self.assertIn(b'property="og:url" content="' + url + b'"', body)
+        self.assertIn(b'<body>' + original + b'</body>', body)
+        for name in (assets.PROJECT, assets.EXTENSION, assets.SETTINGS):
+            source = '\n'.join(old for old, _ in assets.EDITS[name])
+            adapted = assets.adapt(name, source)
+            self.assertIn(url, adapted)
+            self.assertNotIn(b'jiangrui1994', adapted)
 
     async def test_index_injection_is_response_only_and_preserves_resource_text(self):
         original = b'<html><head><title>Cloud Saver</title></head><body><h1>Cloud Saver resource</h1></body></html>'

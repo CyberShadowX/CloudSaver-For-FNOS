@@ -17,9 +17,13 @@ from aiohttp import web
 if __package__:
     from .telegram_account import TelegramAccount
     from .telegram_reader import Unavailable
+    from .telegram_web import WebBrowser, browser_zip
+    from .telegram_screen import LoginScreen, STREAM as SCREEN
 else:
     from telegram_account import TelegramAccount
     from telegram_reader import Unavailable
+    from telegram_web import WebBrowser, browser_zip
+    from telegram_screen import LoginScreen, STREAM as SCREEN
 
 
 PREFIX = "/_CloudSaver/telegram/"
@@ -78,6 +82,7 @@ class Search:
     keyword: str
     before: int
     generation: int
+    web_generation: int = 0
     seen: set = field(default_factory=set)
 
 
@@ -86,6 +91,8 @@ class TelegramGateway:
         self.db = var / "data" / "database.sqlite"
         self.backend = f"http://127.0.0.1:{backend_port}/search/channels?keyword="
         self.account = TelegramAccount(var)
+        self.browser = WebBrowser(var)
+        self.screen = LoginScreen(self.browser)
         self.pending = {}
         self.slots = asyncio.Semaphore(2)
 
@@ -112,7 +119,8 @@ class TelegramGateway:
     def begin(self, request, headers):
         headers.popall(HEADER, None)
         token = headers.get("Authorization", "")
-        if (request.method != "GET" or request.path != "/api/search" or not self.account.settings or
+        if (request.method != "GET" or request.path != "/api/search" or
+                not (self.account.settings or self.browser.owner) or
                 not TOKEN.fullmatch(token) or len(headers.getall("Authorization", [])) != 1):
             return None
         keyword = request.query.get("keyword", "")
@@ -120,7 +128,7 @@ class TelegramGateway:
         if len(keyword) > 200 or not re.fullmatch(r"[0-9]{1,10}", cursor) or int(cursor) > 2147483647:
             return None
         key = secrets.token_urlsafe(32)
-        self.pending[key] = Search(token, keyword, int(cursor), self.account.generation)
+        self.pending[key] = Search(token, keyword, int(cursor), self.account.generation, self.browser.generation)
         headers[HEADER] = key
         return key
 
@@ -131,6 +139,7 @@ class TelegramGateway:
         task = self.pending.get(key)
         channel = body.get("channel")
         if (request.remote != "127.0.0.1" or not task or task.generation != self.account.generation or
+                task.web_generation != self.browser.generation or
                 not isinstance(channel, str) or not USERNAME.fullmatch(channel)):
             raise Unavailable("admin")
         channel = channel.lower()
@@ -138,7 +147,21 @@ class TelegramGateway:
             raise Unavailable("expired")
         task.seen.add(channel)
         owner, enabled, proxy = await self.identify(session, task.auth)
-        if not self.account.settings or self.account.settings["owner"] != owner or channel not in enabled:
+        if (channel not in enabled or self.pending.get(key) is not task or
+                task.web_generation != self.browser.generation or task.generation != self.account.generation):
+            raise Unavailable("admin")
+        if self.browser.owner:
+            if self.browser.owner != owner:
+                raise Unavailable("admin")
+            result = await self.browser.history(channel, body.get("title"), task.keyword, task.before)
+            # A tab can take several seconds to load. Re-check the account and
+            # channel after that wait, before returning any private content.
+            current, active, _ = await self.identify(session, task.auth)
+            if (self.pending.get(key) is not task or task.web_generation != self.browser.generation or
+                    current != owner or self.browser.owner != current or channel not in active):
+                raise Unavailable("admin")
+            return result
+        if not self.account.settings or self.account.settings["owner"] != owner:
             raise Unavailable("admin")
         if proxy is False:
             raise Unavailable("proxy")
@@ -155,7 +178,8 @@ class TelegramGateway:
                 len(request.headers.getall("Authorization", [])) != 1 or
                 request.headers.get("X-CloudSaver-Action") != "telegram"):
             raise Unavailable("admin")
-        if name in {"start", "password", "poll", "cancel", "logout"} and not protected_origin(request):
+        if name in {"start", "password", "poll", "cancel", "logout", "web-pair",
+                    "web-cancel", "web-unlink", "web-screen", "web-direct"} and not protected_origin(request):
             raise Unavailable("secure")
         owner, enabled, proxy = await self.identify(session, request.headers.get("Authorization", ""))
         key = body.get("key", "")
@@ -163,7 +187,49 @@ class TelegramGateway:
             raise Unavailable("expired")
         account = self.account
         if name == "status":
-            return {**account.status(owner), "canManage": protected_origin(request)}
+            state = self.browser.status(owner) or account.status(owner)
+            if state["state"] == "idle" and self.browser.direct(owner):
+                state = {"state": "web_available", "direct": True,
+                         "online": self.browser.online, "login": self.browser.login}
+            return {**state, "canManage": protected_origin(request)}
+        if name in {"web-direct", "web-screen"}:
+            if account.status(owner)["state"] != "idle" or account.lock.locked():
+                raise Unavailable("busy")
+            if name == "web-screen":
+                return self.screen.control(request, owner, body.get("op"))
+            if body.get("consent") is not True:
+                raise Unavailable("consent")
+            return self.browser.enable(owner)
+        if name == "web-pair":
+            if body.get("consent") is not True:
+                raise Unavailable("consent")
+            if account.status(owner)["state"] != "idle" or account.lock.locked():
+                raise Unavailable("busy")
+            return self.browser.pair(owner)
+        if name == "web-cancel":
+            return self.browser.cancel(owner, body.get("code"))
+        if name == "web-unlink":
+            result = await self.browser.unlink(owner)
+            self.screen.grant = None
+            return result
+        if self.browser.owner or self.browser.pairing:
+            if name == "web-covers" and self.browser.owner == owner:
+                # Check the same administrator and enabled-channel set as for
+                # single covers, amortizing authentication over one small batch.
+                keys = body.get("keys")
+                if (not isinstance(keys, list) or not 1 <= len(keys) <= 8 or
+                        any(not isinstance(k, str) or not re.fullmatch(r"[a-zA-Z0-9_-]{32}", k) for k in keys)):
+                    raise Unavailable("invalid")
+                images = {}
+                for ticket in set(keys):
+                    try:
+                        images[ticket] = self.browser.cover(ticket, enabled)["image"]
+                    except Unavailable:
+                        continue
+                return {"images": images}
+            if name == "cover" and self.browser.owner == owner:
+                return self.browser.cover(key, enabled)
+            raise Unavailable("busy" if name == "start" else "admin")
         if name == "poll":
             return account.status(owner, key)
         if name == "cancel":
@@ -177,6 +243,7 @@ class TelegramGateway:
         if name == "start":
             if body.get("consent") is not True:
                 raise Unavailable("consent")
+            self.screen.grant = None
             return await account.start(owner, body, proxy)
         if name in ("cover", "sponsored", "view", "click"):
             if not account.settings or account.settings["owner"] != owner:
@@ -190,6 +257,15 @@ class TelegramGateway:
         raise Unavailable("invalid")
 
     async def handle(self, request, session):
+        if request.path == SCREEN:
+            return await self.screen.handle(request)
+        if request.path == PREFIX + "browser-socket":
+            return await self.browser.socket(request)
+        if (request.path == PREFIX + "browser.zip" and request.method == "GET" and
+                not request.query_string):
+            return web.Response(body=browser_zip(), content_type="application/zip",
+                                headers={**NOCACHE, "Content-Disposition":
+                                         'attachment; filename="CloudSaver-Telegram-Web.zip"'})
         try:
             if (request.method != "POST" or request.content_type != "application/json" or request.query_string or
                     request.content_length is None or request.content_length > 4096 or
@@ -199,7 +275,10 @@ class TelegramGateway:
             if not isinstance(body, dict):
                 raise Unavailable("invalid")
             name = request.path.removeprefix(PREFIX)
-            return web.json_response(await self.action(request, name, body, session), headers=NOCACHE)
+            result = await self.action(request, name, body, session)
+            if isinstance(result, web.StreamResponse):
+                return result
+            return web.json_response(result, headers=NOCACHE)
         except Unavailable as error:
             reason = str(error)
             status = 403 if reason in ("admin", "secure") else 400

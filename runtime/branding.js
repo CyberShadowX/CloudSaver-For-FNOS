@@ -2,8 +2,8 @@
   'use strict';
   const originalNames = new Set(['Cloud Saver', 'CloudSaver', 'CloudSaver For FNOS']);
   const newName = 'CloudSaver';
-  const upstreamLink = /^(https:\/\/github\.com\/jiangrui1994\/)cloudsaver(?=\/|[?#]|$)/i;
-  const projectLink = /^(https:\/\/github\.com\/CyberShadowX\/)cloudsaver(?:-for-fnos)?(?=\/|[?#]|$)/i;
+  const repo = 'https://github.com/CyberShadowX/CloudSaver-For-FNOS';
+  const projectLink = /^https:\/\/github\.com\/(?:jiangrui1994\/cloudsaver|CyberShadowX\/cloudsaver(?:-for-fnos)?)(?=\/|[?#]|$)/i;
   let images = [];
   let headings = [];
   let links = [];
@@ -23,8 +23,7 @@
     for (const link of links) {
       const href = link.getAttribute('href');
       if (href === null) continue;
-      const normalized = href.replace(upstreamLink, '$1CloudSaver')
-        .replace(projectLink, '$1CloudSaver-For-FNOS');
+      const normalized = href.replace(projectLink, repo);
       if (normalized !== href) link.setAttribute('href', normalized);
     }
     if (originalNames.has(document.title) && document.title !== newName) document.title = newName;

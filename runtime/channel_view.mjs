@@ -55,7 +55,7 @@ export function remember(key, state, toast) {
       sessionStorage.removeItem('cloud_link_validity_cache_v1');
       return;
     }
-    localStorage.setItem(key, JSON.stringify({fnView: 3, list: state.resources,
+    localStorage.setItem(key, JSON.stringify({fnView: 4, list: state.resources,
       lastUpdateTime: state.lastUpdateTime, resultMeta: state.resultMeta}));
   } catch {
     // A storage quota or browser setting must never erase the live search.
@@ -76,12 +76,23 @@ export function summary(groups) {
   return ' · ' + parts.join('，');
 }
 
+// Keep the collapsed totals consistent with the cards in the open group.
+// A drive post's extra buttons never represent another post.
+function separatePosts(group) {
+  const posts = group.fnChannel?.posts;
+  if (!Array.isArray(posts) || !posts.length) return [];
+  const native = new Set(group.list.map(item => String(item.messageId)));
+  return posts.filter(post => /^\d{1,20}$/.test(post?.messageId) && !native.has(String(post.messageId)));
+}
+
 export function count(group) {
-  if (group.list.length) return '(' + group.list.length + ')';
   const meta = group.fnChannel;
-  if (meta?.state === 'external' && Array.isArray(meta.posts)) {
-    return ' · ' + meta.posts.filter(post => post?.links?.length).length + ' 条外链帖';
-  }
+  const extra = separatePosts(group).filter(post =>
+    Array.isArray(post.links) && post.links.slice(0,100).some(externalLink)).length;
+  if (group.list.length) return extra
+    ? ' · ' + group.list.length + ' 条资源 · ' + extra + ' 条仅含外链'
+    : '(' + group.list.length + ')';
+  if (extra) return ' · ' + extra + ' 条外链帖';
   return meta ? ' · ' + (messages[meta.state] || messages.failed)[0] : '(0)';
 }
 
@@ -97,6 +108,16 @@ export function pageNotice(current, page) {
   const account = page.fnChannel?.account || current.fnChannel?.account;
   const result = mergedNotice(current, page);
   return account ? {state:'native', ...result, account} : result;
+}
+
+export function appendItems(current, page) {
+  const seen = new Set(current.list.map(row => String(row.messageId)));
+  for (const item of page.list) {
+    const id = String(item.messageId);
+    if (item.messageId != null && seen.has(id)) continue;
+    seen.add(id);
+    current.list.push(item);
+  }
 }
 
 function mergedNotice(current, page) {
@@ -137,6 +158,36 @@ function externalLink(entry) {
   return {href: url.href, host: url.host, label};
 }
 
+function outbound(h, {href, label, host}) {
+  return h('a', {...anchorProps, class:'fn-external-link', href,
+    title:href, dir:'ltr', 'aria-label':label + ' · ' + host}, [
+    h('span', {dir:'auto'}, label), h('span', {class:'fn-link-host'}, host + ' ↗'),
+  ]);
+}
+
+// A message can contain both a supported drive link and a publisher's
+// buttons. Keep its native actions intact and show secondary URLs only once.
+export function relatedLinks(h, group, item) {
+  const id = String(item?.messageId);
+  if (!validId.test(group?.id || '') || !/^\d{1,20}$/.test(id) || !Array.isArray(group.fnChannel?.posts)) return null;
+  const post = group.fnChannel.posts.find(p => String(p?.messageId) === id);
+  if (!Array.isArray(post?.links)) return null;
+  const links = post.links.slice(0,100).map(externalLink).filter(Boolean);
+  if (!links.length) return null;
+  return h('details', {class:'fn-card-links', onClick:event => event.stopPropagation()}, [
+    h('summary', {}, '附加链接（' + links.length + '）'),
+    h('div', {class:'fn-post-links'}, [
+      h('a', {...anchorProps, href:'https://t.me/' + group.id + '/' + id}, '查看原帖 ↗'),
+      ...links.map(entry => outbound(h, entry)),
+    ]),
+  ]);
+}
+
+export const CardLinks = {
+  props: ['makeNode', 'group', 'item'],
+  render() { return relatedLinks(this.makeNode, this.group, this.item); },
+};
+
 function postCard(h, post, url, imageSrc) {
   const links = post.links.slice(0, 100).map(externalLink).filter(Boolean);
   if (!links.length) return null;
@@ -169,10 +220,7 @@ function postCard(h, post, url, imageSrc) {
   if (post.description) info.push(h('p', {class:'fn-post-description', dir:'auto'}, String(post.description).slice(0, 256)));
   main.push(h('div', {class:'fn-post-info'}, info));
 
-  const open = ({href, label, host}) => h('a', {...anchorProps, class:'fn-external-link', href,
-    title:href, dir:'ltr', 'aria-label':label + ' · ' + host}, [
-    h('span', {dir:'auto'}, label), h('span', {class:'fn-link-host'}, host + ' ↗'),
-  ]);
+  const open = entry => outbound(h, entry);
   const actions = [
     h('a', {...anchorProps, class:'fn-post-original', href:url + '/' + post.messageId}, '查看原帖'),
     open(first),
@@ -200,18 +248,19 @@ export function notice(h, group, loadMore, imageSrc) {
   const url = 'https://t.me/' + group.id;
   const link = (href, text) => h('a', {...anchorProps, href,
     style: 'color:' + primary + ';overflow-wrap:anywhere'}, String(text));
-  const posts = (Array.isArray(meta.posts) ? meta.posts : []).filter(post => /^\d{1,20}$/.test(post?.messageId));
+  const posts = separatePosts(group);
   const cards = posts.filter(post => Array.isArray(post.links) && post.links.length)
     .map(post => postCard(h, post, url, imageSrc)).filter(Boolean);
   const mixed = group.list.length > 0;
   if (mixed && !cards.length && !meta.account) return null;
   const children = [];
   if (meta.account?.handle) {
-    children.push(h('fn-telegram-source', {key:meta.account.handle, group}, '通过已绑定的 Telegram 账号读取'));
+    children.push(h('fn-telegram-source', {key:meta.account.handle, group},
+      meta.account.source === 'web' ? '来自 NAS 上的 Telegram Web · 每页最多 40 条原帖' : '通过已绑定的 Telegram 账号读取'));
   }
   if (cards.length) {
     const grid = h('section', {class:'fn-external-posts'}, cards);
-    const label = cards.length + ' 条帖子含外链 · 不支持一键转存';
+    const label = cards.length + ' 条帖子仅含外链 · 可直接打开';
     if (mixed) {
       children.push(h('details', {}, [h('summary', {style:'cursor:pointer'}, label), grid]));
     } else {

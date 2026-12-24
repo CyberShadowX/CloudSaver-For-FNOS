@@ -25,14 +25,14 @@ function bind(server) {
 
 // The key is minted per authenticated search by our gateway. No Telegram
 // credentials or session strings ever cross into the official Node process.
-async function history(channel) {
+async function history(channel, title) {
   const key = current.getStore();
   const port = Number(process.env.CLOUDSAVER_NATIVE_PORT);
   if (!key || !Number.isInteger(port) || port < 1 || port > 65535) return null;
   try {
     const result = await new Promise((resolve, reject) => {
       const req = http.request({host: '127.0.0.1', port, method: 'POST', agent: false,
-        path: '/_CloudSaver/telegram/fallback', signal: AbortSignal.timeout(15500),
+        path: '/_CloudSaver/telegram/fallback', signal: AbortSignal.timeout(46000),
         headers: {[header]:key, 'Content-Type':'application/json'}}, res => {
         let data = '';
         res.setEncoding('utf8');
@@ -46,7 +46,7 @@ async function history(channel) {
         });
       });
       req.on('error', reject);
-      req.end(JSON.stringify({channel}));
+      req.end(JSON.stringify({channel, title}));
     });
     if (result.error === 'admin') return null;
     if (result.error) return {error: result.error};

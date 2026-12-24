@@ -1,34 +1,43 @@
-<p align="center"><img src="https://raw.githubusercontent.com/CyberShadowX/CloudSaver-For-FNOS/v1.1.3/assets/official-logo.svg" width="96" height="96" alt="CloudSaver 官方图标"></p>
+<p align="center"><img src="assets/official-logo.svg" width="96" height="96" alt="CloudSaver 官方图标"></p>
 
-# CloudSaver For FNOS v1.1.3
+# CloudSaver For FNOS v1.1.14
 
-2026-12-20 · x86_64 与 ARM64
+> [!IMPORTANT]
+> **国内网络下搜索资源，请自备 VPN 或代理（翻墙工具）和可用线路。** 搜索请求由 NAS 发往 Telegram（`t.me`）。只给手机或电脑开 VPN，NAS 仍可能连不上。
+>
+> **x86_64 飞牛 NAS** 可选 [v2rayN 飞牛版](https://github.com/CyberShadowX/v2rayN-For-FNOS) 或 [Clash Verge 飞牛版](https://github.com/CyberShadowX/Clash-Verge-For-FNOS)，二选一，节点或订阅需自备。**ARM64** 请使用适配该架构的网络方案。
 
-**升级后请重新打开 CloudSaver，进入「资源搜索」，点击「最新资源」刷新一次。** 手机端点击「刷新」。刷新前显示的是上次搜索的缓存。
+2026-12-25 · fnOS 1.2.1202 及以上 · x86_64 与 ARM64
 
-## 可选的 Telegram 扫码登录
+**装好后先检查网络。** 在「搜索频道」点击「网络检测后批量检测」。请确认 **Telegram/t.me** 也通过检测。只有「公共网络」通过时，搜索仍可能失败。[查看网络排查步骤](docs/USER_GUIDE.md#先检查-nas-网络)
 
-- 公开频道继续使用网页。仅当已保存且启用的频道没有公开预览时，绑定它的管理员可通过账号读取消息。网页超时、普通空页或关键词未命中不会触发账号读取。
-- 在「搜索频道」使用自己的 [Telegram 应用参数](https://my.telegram.org/apps) 生成二维码，再用手机扫码确认。支持两步验证。请通过 HTTPS、本机 SSH 转发或直连 Tailscale 地址操作。
-- 这是非官方客户端。建议使用专用账号。用户会话和应用参数保存在本机应用私有目录，可退出并解除绑定。应用不会自动加入频道或发送消息。读取范围受账号权限及频道设置限制。
+## 从公开版 1.1.3 升级后有什么变化
 
-## 外链频道也能看图文
+- **每个频道先读最多 40 条原帖。** 点击「加载更多」查看较早内容。公开预览每页帖子少时会自动补页。去重、过滤、频道权限和网络超时都可能使卡片少于 40 张。
+- **有网盘链接的帖子只显示一张资源卡。** 夸克等网盘保留转存按钮，其他入口收进「附加链接」。仅有外链的帖子显示图文卡片和目标域名，支持打开原帖。列表分开统计这两类帖子。
+- **可选 Telegram Web 登录。** 频道没有公开预览时，管理员可通过同一台 NAS 上的配套浏览器，用手机号或扫码登录，无需申请 API 参数。加载帖子时会等待延迟出现的封面。电脑关机后仍可从其他设备搜索。
+- **安装前就能看到网络要求。** 飞牛应用介绍、更新说明与安装向导均说明需要自备的网络条件。应用内 GitHub 和帮助入口已指向飞牛版仓库与使用指南。
 
-- 外链帖子和网盘资源采用相近的图文布局，显示原帖配图、标题、发布时间、简介和主链接域名。有些帖子还会列出集数、容量、评分或主演。
-- 图片跟随原有直连和代理设置。没有图片或图片加载失败时，仍可查看正文摘要、打开原帖和展开更多链接。
-- 只有外链时直接显示帖子。遇到既有网盘资源又有普通外链的频道，可展开外链区。普通外链不参与网盘转存，请在访问前核对目标域名。
-- 最新资源按配置顺序展示全部已启用频道。桌面端分开统计有资源、仅外链、无公开预览等状态。加载更多时同步更新帖子，读取失败时可以重试。
-- 频道存在但 Telegram 仅提供介绍页时，检测会提示「存在 · 无公开预览」。批量删除异常频道会保留此类频道。绑定后请在「资源搜索」中查看账号读取结果。
-- 桌面网页版显示飞牛封装版本，读取旧版缓存时会提示刷新。关键词搜索继续只展示命中的资源。
+## 选哪个附件
 
-## 安装与升级
+| 场景 | 文件 |
+| --- | --- |
+| x86_64 NAS 手动安装 | `CloudSaver-1.1.14-x86.fpk` |
+| ARM64 / aarch64 NAS 手动安装 | `CloudSaver-1.1.14-arm.fpk`（尚未在 ARM 实机验收） |
+| 需要用 Telegram Web 读取无公开预览的频道 | 可选 `CloudSaver-Telegram-Web-1.1.14.zip`，按[浏览器部署说明](web-companion/README.md)在 NAS 上安装 |
+| 检查文件是否完整 | `SHA256SUMS.txt` |
 
-- fnOS 1.2.1202 及以上，按设备架构选择 `CloudSaver-1.1.3-x86.fpk` 或 `CloudSaver-1.1.3-arm.fpk`。安装向导中设置账号和密码，无需注册码。
-- 从 1.0.4 或更新版本原位升级，沿用原有账号、频道和配置。建议先备份应用数据与配置。1.0.3 及更早版本请先按[迁移指南](https://github.com/CyberShadowX/CloudSaver-For-FNOS/blob/v1.1.3/docs/USER_GUIDE.md)迁移。
-- 安装后可在应用中心和桌面网页版左下角核对封装版本 1.1.3。上游仍为 0.9.3，官方程序在安装时按固定摘要获取。搜索依赖设备访问 Telegram 公开网页。可选的账号读取还需设备能连接 Telegram 客户端服务。
+首次安装会联网获取固定版本的官方程序 0.9.3。用安装向导设置账号和密码，无需注册码。1.0.4 及以上版本可原位升级，保留账号、频道和配置。建议先备份数据。1.0.3 及更早版本请先按[迁移指南](docs/USER_GUIDE.md)处理。
 
-## 验证范围
+**升级后请重新打开 CloudSaver，在「资源搜索」刷新「最新资源」。** 手机端点击「刷新」。已部署配套浏览器的用户请同步更新服务并保留原会话卷。
 
-已在 x86_64 飞牛 NAS 上原位升级并核对配置、频道和公开搜索。桌面与手机视图、两个安装包的模拟登录和分页均已检查。ARM 尚未在实机安装，未使用个人 Telegram 账号验收或执行网盘转存。
+## 哪些情况需要登录 Telegram
 
-[使用指南](https://github.com/CyberShadowX/CloudSaver-For-FNOS/blob/v1.1.3/docs/USER_GUIDE.md) · [验收记录](https://github.com/CyberShadowX/CloudSaver-For-FNOS/blob/v1.1.3/docs/VALIDATION.md) · [第三方声明](https://github.com/CyberShadowX/CloudSaver-For-FNOS/blob/v1.1.3/THIRD_PARTY_NOTICES.md)
+公开搜索无需登录，也无需安装浏览器容器。仅当已保存且启用的频道没有公开预览时，绑定的管理员可以使用自己的账号读取。超时、普通空页或关键词未命中都不会触发账号读取。
+
+- **Telegram Web** 需在 NAS 上部署配套浏览器并保证容器能访问 Telegram。进入「搜索频道 → 登录 Telegram」，在官方登录页点「Log in by phone number」或扫码。验证后点「启用频道读取」。输入框支持粘贴单行文本。打开频道可能标记已读。解除绑定后可在 Telegram 设备管理中结束网页登录。
+- **API 扫码登录** 继续支持自备 [Telegram 应用参数](https://my.telegram.org/apps)的用户，无需部署浏览器。此方式使用非官方客户端。
+
+每个实例选择一种方式。建议使用专用账号，通过受信任的 HTTPS、SSH 本地转发或 Tailscale 直连登录。读取范围受账号权限和频道限制。请勿分享会话、二维码或验证码。
+
+[使用指南](docs/USER_GUIDE.md) · [验收范围](docs/VALIDATION.md) · [第三方声明](THIRD_PARTY_NOTICES.md)

@@ -394,7 +394,10 @@ def _branded_index(path: Path) -> bytes | None:
     position = data.lower().find(b"</head>")
     if position == -1 or BRANDING_SCRIPT_TAG in data:
         return None
-    return data[:position] + BRANDING_SCRIPT_TAG + data[position:]
+    head = data[:position].replace(
+        b'<meta property="og:url" content="' + channel_assets.UPSTREAM_URL.encode() + b'"',
+        b'<meta property="og:url" content="' + channel_assets.PROJECT_URL.encode() + b'"')
+    return head + BRANDING_SCRIPT_TAG + data[position:]
 
 
 def _branded_manifest(path: Path) -> bytes | None:
@@ -475,6 +478,7 @@ def create_app(frontend: Path, backend_port: int, logger: logging.Logger, var: P
 
     async def close_session(_app):
         if telegram:
+            await telegram.browser.close()
             await telegram.account.close()
         if session is not None:
             await session.close()

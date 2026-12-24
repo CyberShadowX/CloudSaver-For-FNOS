@@ -1,0 +1,15 @@
+{
+  "manifest_version": 3,
+  "name": "CloudSaver · Telegram Web",
+  "description": "在专用 NAS 浏览器中，为已配对的 CloudSaver 读取没有公开预览的频道。仅支持官方 Telegram Web K。",
+  "version": "1.1.14",
+  "minimum_chrome_version": "120",
+  "permissions": ["storage", "scripting", "alarms"],
+  "host_permissions": ["https://web.telegram.org/*", "http://cloudsaver.internal/*"],
+  "background": {"service_worker": "worker.js"},
+  "action": {"default_title": "CloudSaver 配对与连接状态"},
+  "options_page": "connect.html",
+  "content_security_policy": {
+    "extension_pages": "script-src 'self'; object-src 'none'; connect-src 'self' ws://cloudsaver.internal:8008; base-uri 'none'"
+  }
+}

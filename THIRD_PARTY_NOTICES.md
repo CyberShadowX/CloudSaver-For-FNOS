@@ -1,5 +1,22 @@
 # Third-party notices
 
+## Optional NAS browser
+
+The companion Compose file references a pinned [LinuxServer Chromium image](https://docs.linuxserver.io/images/docker-chromium/).
+Docker pulls it separately when the operator deploys that optional service. The FPK
+and companion ZIP include neither the browser image nor Telegram's client code.
+The optional login display receives JPEG stripes from the read-only Selkies
+service in that image. No third-party desktop client is bundled in this package.
+The extension opens [official Telegram Web K](https://web.telegram.org/k/) in that
+browser. Telegram's [terms](https://telegram.org/tos) and [content licensing terms](https://telegram.org/tos/content-licensing) apply.
+
+### Login input
+
+The app and its local browser extension use [TweetNaCl.js](https://github.com/dchest/tweetnacl-js)
+1.0.3 to seal input events for the current login view. The unmodified
+`nacl-fast.min.js` is bundled with its [license](web-companion/extension/TWEETNACL-LICENSE.txt).
+Neither the initial installation nor a login fetches these scripts from a CDN.
+
 ## Bundled Python dependencies
 
 Since 1.0.4 the FPK contains the pure-Python (`py3-none-any`) wheels below, unpacked

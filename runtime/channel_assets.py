@@ -4,6 +4,7 @@ from __future__ import annotations
 import hashlib
 import re
 from pathlib import Path
+from urllib.parse import quote
 
 VERSION = Path(__file__).with_name('VERSION').read_text(encoding='ascii').strip()
 if not re.fullmatch(r'\d+\.\d+\.\d+', VERSION):
@@ -16,11 +17,22 @@ TABS = 'ResourceList-Co8tAmBT.js'
 DESKTOP = 'SearchChannelSettings-GDaL753N.js'
 MOBILE = 'Setting-2JLtZ4n0.js'
 NAVIGATION = 'navigation-BYFTS1vg.js'
+PROJECT = 'project-ruuOiklA.js'
+THANKS = 'Thanks-De5CFcUA.js'
+EXTENSION = 'Extension-DYAWerxe.js'
+SETTINGS = 'Setting-CMdV1Fms.js'
+PROJECT_URL = 'https://github.com/CyberShadowX/CloudSaver-For-FNOS'
+USER_GUIDE = PROJECT_URL + '/blob/main/docs/USER_GUIDE.md'
+UPSTREAM_URL = 'https://github.com/jiangrui1994/CloudSaver'
 HELPER_URL = '/_CloudSaver/channel_view.mjs'
 STYLE_URL = '/_CloudSaver/channel_view.css'
 TELEGRAM_URL = '/_CloudSaver/telegram_ui.mjs'
 TELEGRAM_STYLE = '/_CloudSaver/telegram_ui.css'
 DIGESTS = {
+    PROJECT: '3a3ee9a2f7b832e0c9a5a0b5fa67a346991099667318daa07fd8293ff22cfb51',
+    THANKS: '4207d2e72b1be770e1e76003874f3269e0b1c2a93a47c3810c61291b5c1599b6',
+    EXTENSION: '643c35a6d44a9f144f1ea24b4061ebe09c8134a1ec7dc34c3e050a12ece77bb3',
+    SETTINGS: '96cac63ffe23fce3ab927da7a60ef5351aa12e10437ce3f72769bf759fbe9a10',
     MOBILE_HOME: 'b9ed4289b8b516a77aa7e88439f1567d76e60298b39bd49cb0b7069a9891fc5e',
     NAVIGATION: 'f38037df85aaa986f74c9c5279f99e187122807969ecef66a67cc7f72b0311ec',
     HOME: '6b3d615501c5d7978795db9000c13dd1217da0d306d2a66e31ed88f4afdf4240',
@@ -34,6 +46,19 @@ DIGESTS = {
 # Carry the latest-page marker through response mapping and the refresh cache.
 # Untagged empty keyword results stay hidden. Keep the upstream cancel guards.
 EDITS = {
+    # Only fixed application links, never URLs supplied by channels or users.
+    PROJECT: ((UPSTREAM_URL.lower(), PROJECT_URL),),
+    THANKS: (('sr(Kn)+"?tab=readme-ov-file#支持项目"', 'sr(Kn)'),),
+    EXTENSION: (
+        (UPSTREAM_URL + '/wiki/自定义推送功能介绍', USER_GUIDE),
+        ('不了解怎么配置？查看自定义动作指南', '查看飞牛版使用指南'),
+    ),
+    SETTINGS: (
+        (UPSTREAM_URL + '/wiki/' + quote('自定义推送功能介绍'), PROJECT_URL),
+        (UPSTREAM_URL + '/wiki/' + quote('推送插件配置参考'), USER_GUIDE),
+        (' 自定义动作功能介绍 ', ' 飞牛版 GitHub 仓库 '),
+        (' 扩展动作配置参考 ', ' 飞牛版使用指南 '),
+    ),
     NAVIGATION: (
         ('return e?t.imagesSource===', 'return typeof e==="string"&&e.startsWith("data:image/jpeg;base64,")'
                                       '?e:e?t.imagesSource==='),
@@ -50,17 +75,18 @@ EDITS = {
          'localStorage.removeItem("token"),location.replace("/login")'),
     ),
     STORE: (
-        # Up to two public 10s probes and the 15.5s account bridge. Keep the
-        # original abort signal, normal HTTP timeouts and wait-all budget.
-        ('timeoutMs:pe}', 'timeoutMs:Math.max(pe,38000)}'),
-        ('timeoutMs:de}', 'timeoutMs:Math.max(de,38000)}'),
+        # The public preview probes and account bridge share the search
+        # budget. Preserve abort signals and unrelated HTTP timeouts.
+        ('timeoutMs:pe}', 'timeoutMs:Math.max(pe,69000)}'),
+        ('timeoutMs:de}', 'timeoutMs:Math.max(de,69000)}'),
+        ('timeoutMs:fe}', 'timeoutMs:Math.max(fe,75000)}'),
         ('const t=Re(e.linkValidityMap);sessionStorage.setItem(',
          'if(fnCS.privateLinkCache(e.resources)){sessionStorage.removeItem(L.CLOUD_LINK_VALIDITY_CACHE);return}'
          'const t=Re(e.linkValidityMap);sessionStorage.setItem('),
         ('Be=e=>{var t,r,s,a;return{', 'Be=e=>{var t,r,s,a;fnCS.privateLinkCache([e]);return{fnChannel:e?.fnChannel,'),
         ('filter(r=>r.list.length>0)', 'filter(r=>r.list.length>0||r.fnChannel)'),
         ('...r,loading:!1})),lastUpdateTime:e.lastUpdateTime',
-         '...r,fnPriorCache:e.fnView!==3||!!r.fnPriorCache,loading:!1})),lastUpdateTime:e.lastUpdateTime'),
+         '...r,fnPriorCache:e.fnView!==4||!!r.fnPriorCache,loading:!1})),lastUpdateTime:e.lastUpdateTime'),
         ('localStorage.setItem(L.RESOURCE_RESULT_CACHE,JSON.stringify({list:e.resources,'
          'lastUpdateTime:e.lastUpdateTime,resultMeta:e.resultMeta}))',
          'fnCS.remember(L.RESOURCE_RESULT_CACHE,e,p)'),
@@ -76,10 +102,18 @@ EDITS = {
                                                   'const l=this.resources.findIndex('),
         ('this.resources[l].nextMessageId=', 'this.resources[l].fnChannel=fnCS.pageNotice(this.resources[l],u[0]),'
                                               'this.resources[l].nextMessageId='),
+        ('this.resources[l].list.push(...u[0].list)', 'fnCS.appendItems(this.resources[l],u[0])'),
         ('u[0].list.length===0&&u[0].hasMore&&p.warning(',
          'u[0].list.length===0&&!u[0].fnChannel&&u[0].hasMore&&p.warning('),
     ),
     CARDS: (
+        ('f(H(c)),3)):v("",!0)])]))', 'f(H(c)),3)):v("",!0)]),'
+         't(fnCS.CardLinks,{makeNode:a,group:L,item:c},null,8,["group","item"])]))'),
+        ('])):v("",!0),n(E).cardStyle==="more"&&ee(c)?',
+         ',t(fnCS.CardLinks,{makeNode:a,group:L,item:c},null,8,["group","item"])])):v("",!0),'
+         'n(E).cardStyle==="more"&&ee(c)?'),
+        ('innerHTML:$.content},null,8,ha)]', 'innerHTML:$.content},null,8,ha),'
+         't(fnCS.CardLinks,{makeNode:a,group:ee.row,item:$},null,8,["group","item"])]'),
         ('"数据来源：最新资源刷新"', '"数据来源：最新资源刷新"+fnCS.summary(i.resources)'),
         ('"("+f(L.list.length)+")"', 'fnCS.count(L)'),
         ('"("+f(ee.list.length)+")"', 'fnCS.count(ee)'),
@@ -95,11 +129,13 @@ EDITS = {
                                        'ee.row.fnChannel&&!ee.row.hasMore?v("",!0):t(H,'),
     ),
     TABS: (
+        (',ge(I)?(m(),C("div",xs,', ',g(fnCS.CardLinks,{makeNode:v,'
+         'group:r.resources.find(k=>k.id===s.currentChannelId),item:I},null,8,["group","item"]),ge(I)?(m(),C("div",xs,'),
         # Vant's lazy directive only applies the initial placeholder. A private
         # thumbnail is already in memory after the authenticated fetch.
         ('src:p(Xn)(I.image),fit:I.image?"cover":"contain","lazy-load":""',
          'src:p(Xn)(I.image),fit:I.image?"cover":"contain","lazy-load":!I.fnCover'),
-        ('title:W.channelInfo.name', 'title:W.channelInfo.name+(W.fnChannel&&!W.list.length?fnCS.count(W):"")'),
+        ('title:W.channelInfo.name', 'title:W.channelInfo.name+fnCS.count(W)'),
         ('W.id===p(j)?(m(),J(As,', 'W.id===p(j)&&W.fnChannel?g(fnCS.ChannelNotice,'
                                    '{makeNode:v,group:W,imageSrc:Xn,loadMore:()=>p(U).searchResources("",!0,W.id)},'
                                    'null,8,["group","loadMore"]):O("",!0),'
@@ -180,6 +216,16 @@ def prepare(root: Path) -> dict[str, bytes]:
         if helper.is_symlink() or not helper.is_file():
             raise ValueError("Channel view helper is unavailable")
         assets[url] = helper.read_bytes()
+        if url == TELEGRAM_URL:
+            # One pinned, unmodified copy is shared with the isolated NAS extension.
+            lib = helper.parent.parent / "web-companion/extension/nacl-fast.min.js"
+            if lib.resolve(strict=True) != lib or lib.stat().st_size != 32110:
+                raise ValueError("Missing login input library")
+            code = lib.read_bytes()
+            if hashlib.sha256(code).hexdigest() != "3ec535c004aeeb225785d8e93fb33bf99f52e399bd7dfc01969b5629baea5131":
+                raise ValueError("Unexpected login input library")
+            assets[url] = (b"const csBox=(self=>{\n" + code +
+                           b"\nreturn self.nacl;})({crypto:globalThis.crypto});\n" + assets[url])
         revision = hashlib.sha256(assets[url]).hexdigest()
         worker = replace_once(worker, start, start + '{url:"' + url + '",revision:"' + revision + '"},')
     assets["/sw.js"] = worker.encode("utf-8")

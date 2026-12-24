@@ -1,0 +1,24 @@
+* { box-sizing:border-box }
+:root { color-scheme:light dark; --paper:light-dark(white,#1b2737); --ink:light-dark(#13243b,#f4f7fa); --muted:light-dark(#53677c,#b1c3d9); --rule:light-dark(#dbe4ee,#34465e); --blue:light-dark(#0960c9,#78b9ff) }
+body { margin:0; min-height:100vh; display:grid; place-items:center; background:light-dark(#f2f6fa,#101823); color:var(--ink); font:15px/1.7 system-ui,"Microsoft YaHei",sans-serif }
+main { width:min(480px,calc(100% - 32px)); margin:24px 0; padding:clamp(20px,5vw,36px); border:1px solid var(--rule); box-shadow:0 15px 55px #15365e0d; border-radius:20px; background:var(--paper) }
+header,.identity,ol {display:flex;align-items:center;gap:10px}
+header {justify-content:space-between}
+.identity {font-size:18px;font-weight:680;letter-spacing:-.03em}
+.symbol {width:34px;height:34px;background:#0963cc;border-radius:10px;color:white;display:grid;place-items:center}
+svg {width:24px;height:24px}
+.label,small,footer {font-size:13px;color:var(--muted)}
+ol {gap:4px;list-style:none;padding:0;margin:32px 0 22px;font-size:13px;color:var(--muted)}
+li {flex:1;padding-top:9px;border-top:3px solid var(--rule)}
+li[aria-current] {border-color:var(--blue);color:var(--blue);font-weight:600}
+h1 {font-size:25px;margin:0}
+p {margin:6px 0 20px;color:var(--muted)}
+label {display:block;font-size:14px;font-weight:600;margin-bottom:6px}
+input {display:block;width:100%;font:600 22px/1.5 monospace;letter-spacing:.08em;padding:10px 14px;background:transparent;color:inherit;border:1px solid var(--rule);border-radius:10px;text-transform:uppercase}
+input:focus-visible,button:focus-visible,a:focus-visible {outline:3px solid var(--blue);outline-offset:3px}
+button,a {display:block;text-align:center;width:100%;padding:12px 8px;font-weight:600;line-height:1.5;background:#0963cc;border:0;color:white;border-radius:10px;cursor:pointer;text-decoration:none;margin:16px 0 10px}
+button {font-family:inherit;font-size:15px;font-weight:600}
+button:disabled {opacity:.6}
+#error {color:light-dark(#b13220,#ff9d8a);font-size:14px;margin:6px 0}
+footer {border-top:1px solid var(--rule);margin-top:24px;padding-top:16px}
+small {display:block}

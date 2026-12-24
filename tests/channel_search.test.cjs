@@ -2,7 +2,7 @@
 
 const {test} = require('node:test');
 const assert = require('node:assert/strict');
-const {install, previewProfile, latestGroup} = require('../runtime/channels.cjs');
+const {install, previewProfile, latestGroup, fillLatest} = require('../runtime/channels.cjs');
 const {publicURL, postLinks, extractLinks} = require('../runtime/channel_links.cjs');
 
 test('URLs open only as public HTTP(S) links, including Telegram bot buttons', () => {
@@ -187,6 +187,122 @@ function vendor(publicHtml) {
   install(id => modules[id]);
   return {config, normalizer, service: new SettingService(), search: new Searcher()};
 }
+
+function publicBatch(start, length = 20) {
+  const items = Array.from({length}, (_,i) => ({messageId:String(start - i)}));
+  const nextMessageId = items.at(-1).messageId;
+  return {items, nextMessageId, hasMore:true,
+    fnLinks:new Map(items.map(({messageId})=>[messageId, {links:[{url:'https://example.org/' + messageId}]}]))};
+}
+
+test('latest public results collect 40 original messages and resume just before the last included post', async () => {
+  const requests = [];
+  const load = async path => {
+    requests.push(path);
+    return publicBatch(Number(path.split('=')[1])-1);
+  };
+  const a = await fillLatest('/news?q=', publicBatch(101), load);
+  assert.equal(a.items.length,40);
+  assert.equal(a.fnLinks.size,40);
+  assert.equal(a.nextMessageId,'62');
+  assert.deepEqual(requests,['news?before=82']);
+  const b = await fillLatest('news?before=62',publicBatch(61,21),load);
+  assert.equal(b.nextMessageId,'22');
+  assert.equal(b.hasMore,true);
+  assert.equal(b.fnLinks.has('21'),false);
+  assert.deepEqual([...a.items,...b.items].map(x=>+x.messageId),Array.from({length:80},(_,i)=>101-i));
+});
+
+test('sparse previews keep moving past four pages and resume at the clipped message',async()=>{
+  const requests=[];
+  const read=async path=>{
+    requests.push(path);
+    return publicBatch(Number(path.split('=')[1])-1,3);
+  };
+  const first=await fillLatest('news',publicBatch(120,12),read);
+  assert.equal(first.items.length,40);
+  assert.equal(first.nextMessageId,'81');
+  assert.equal(requests.length,10);
+  const second=await fillLatest('news?before=81',publicBatch(80,3),read);
+  assert.equal(second.nextMessageId,'41');
+  assert.equal(requests.length,23);
+  assert.deepEqual([...first.items,...second.items].map(r=>+r.messageId),Array.from({length:80},(_,i)=>120-i));
+});
+
+test('a sparse channel retains a retry cursor at both request and time limits',async()=>{
+  const load=async path=>publicBatch(Number(path.split('=')[1])-1,1);
+  const page=await fillLatest('news',publicBatch(120,1),load);
+  assert.equal(page.items.length,20);
+  assert.equal(page.nextMessageId,'101');
+  assert.equal(page.hasMore,true);
+  const expired=await fillLatest('news',publicBatch(120,3),load,Date.now()-1);
+  assert.equal(expired.items.length,3);
+  assert.equal(expired.nextMessageId,'118');
+  assert.equal(expired.hasMore,true);
+});
+
+test('a pending last request cannot make the frontend lose the collected preview',async()=>{
+  const first=publicBatch(63,12);
+  const slow=()=>new Promise(resolve=>setTimeout(()=>resolve(publicBatch(51,3)),110));
+  const partial=await fillLatest('news',first,slow,Date.now()+40);
+  assert.equal(partial.items.length,12);
+  assert.equal(partial.nextMessageId,'52');
+  assert.equal(partial.hasMore,true);
+});
+
+test('latest deduplicates overlapping pages and keeps a retry cursor on failed extra requests',async()=>{
+  const first=publicBatch(100);
+  const result=await fillLatest('news?',first, async p=>p.endsWith('81')?publicBatch(81):publicBatch(62));
+  assert.equal(result.items.length,40);
+  assert.equal(result.nextMessageId,'61');
+  for(const read of [async()=>{throw new Error('test timeout');},async()=>({items:[],fnState:'failed'})]) {
+    const partial=await fillLatest('news',first,read);
+    assert.equal(partial.items.length,20);
+    assert.equal(partial.nextMessageId,first.nextMessageId);
+    assert.equal(partial.hasMore,true);
+  }
+  const done = await fillLatest('news',first,async()=>({items:[],fnState:'empty'}));
+  assert.equal(done.hasMore,false);
+  const repeated = await fillLatest('news',first,async()=>first);
+  assert.equal(repeated.hasMore,false);
+  let calls = 0;
+  const read = async()=>{calls++;return publicBatch(79);};
+  for (const path of ['news?q=film','https://example.org/','news?before=s','news?other=n']) {
+    assert.equal(await fillLatest(path,first,read),first);
+  }
+  const privatePage = {...first,fnAccount:{source:'web'}};
+  assert.equal(await fillLatest('news',privatePage,read),privatePage);
+  assert.equal(calls,0);
+});
+
+test('mixed posts retain transfer links once and show only secondary links under the matching card',async()=>{
+  const view=await import('../runtime/channel_view.mjs');
+  const h=(tag,props,children)=>({tag,props,children});
+  const drive={messageId:27,cloudLinks:[{link:'https://pan.quark.cn/s/example',cloudType:'quark'}]};
+  const post={messageId:'27',links:[{url:'https://t.me/example_bot',label:'机器人'},{url:'javascript:bad'}]};
+  const group={id:'news',list:[drive],fnChannel:{state:'external',posts:[post]}};
+  assert.equal(view.count(group),'(1)');
+  assert.equal(view.notice(h,group),null);
+  const details=view.relatedLinks(h,group,drive);
+  assert.equal(details.props.class,'fn-card-links');
+  assert.equal(details.children[0].children,'附加链接（1）');
+  assert.deepEqual(details.children[1].children.map(x=>x.props.href),['https://t.me/news/27','https://t.me/example_bot']);
+  assert.equal(drive.cloudLinks.length,1);
+  assert.equal(view.relatedLinks(h,group,{messageId:26}),null);
+  assert.equal(view.relatedLinks(h,{...group,id:'../'},drive),null);
+  const page={list:[drive,{messageId:'26'}],fnChannel:{state:'external',
+    posts:[{...post,messageId:'25',links:[{url:'https://telegra.ph/example',label:'查看资源'}]}]}};
+  group.fnChannel=view.pageNotice(group,page);
+  view.appendItems(group,page);
+  assert.equal(group.list.length,2);
+  assert.equal(view.count(group),' · 2 条资源 · 1 条仅含外链');
+  group.fnChannel.posts.push({messageId:'24',links:[{url:'javascript:bad'}]});
+  assert.equal(view.count(group),' · 2 条资源 · 1 条仅含外链');
+  const notice=view.notice(h,group);
+  assert.match(notice.children[0].children[0].children,/^1 条帖子仅含外链/);
+  assert.doesNotMatch(JSON.stringify(notice),/example_bot/);
+  assert.equal(view.relatedLinks(h,group,drive).tag,'details');
+});
 
 test('check results are request-local and preserve the original authorization and timeouts', async () => {
   const {service} = vendor();
@@ -389,7 +505,7 @@ test('a sixth page of new links survives older pages, native results and cache r
       }});
     }
     view.remember('cache', {resources: [group]}, {warning: assert.fail});
-    assert.equal(cached.fnView, 3);
+    assert.equal(cached.fnView, 4);
     assert.equal(cached.list[0].fnChannel.posts.length, 120);
     assert.equal(cached.list[0].fnChannel.posts.at(-1).messageId, '31');
     assert.equal(view.count(group), ' · ' + (allExternal ? 120 : 20) + ' 条外链帖');
@@ -427,7 +543,7 @@ test('only a verified profile without an unfiltered preview triggers the account
     assert.equal(result.fnChannel.account.error, 'network');
     assert.match(view.pageWarning(result, keyword), /Telegram/);
   }
-  assert.deepEqual(history.mock.calls.map(call => call.arguments), [['demo_1'], ['demo_1']]);
+  assert.deepEqual(history.mock.calls.map(call => call.arguments), [['demo_1','Sample'], ['demo_1','Sample']]);
 });
 
 test('account messages enter the official parser as escaped text with validated buttons', () => {

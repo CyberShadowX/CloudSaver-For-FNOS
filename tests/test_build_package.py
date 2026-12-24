@@ -22,6 +22,16 @@ def synthetic_wheel(files: dict[str, bytes]) -> bytes:
 
 
 class FpkFormatTests(unittest.TestCase):
+    def test_github_network_requirements_are_visible_before_installation(self):
+        for name in ("README.md", "RELEASE_NOTES.md", "docs/USER_GUIDE.md",
+                     "docs/VALIDATION.md", "web-companion/README.md"):
+            with self.subTest(name=name):
+                intro = (build_package.ROOT / name).read_text(encoding="utf-8")[:650]
+                for word in ("NAS", "Telegram", "自备", "VPN", "翻墙"):
+                    self.assertIn(word, intro)
+                for project in ("v2rayN-For-FNOS", "Clash-Verge-For-FNOS"):
+                    self.assertIn("(https://github.com/CyberShadowX/" + project + ")", intro)
+
     def setUp(self):
         work = Path(__file__).resolve().parents[1] / "work"
         work.mkdir(exist_ok=True)
@@ -127,12 +137,23 @@ class FpkFormatTests(unittest.TestCase):
         manifest = dict(line.split("=", 1) for line in outer["manifest"].decode().splitlines())
         self.assertEqual(manifest["appname"], "CloudSaver")
         self.assertEqual(manifest["platform"], platform)
+        tips = [item["helpText"] for step in json.loads(outer["wizard/install"])
+                for item in step["items"] if item.get("type") == "tips"]
+        for text in (manifest["desc"], manifest["changelog"], " ".join(tips)):
+            for word in ("NAS", "Telegram", "自备", "VPN", "翻墙"):
+                self.assertIn(word, text[:100])
+            self.assertIn("https://github.com/CyberShadowX/CloudSaver-For-FNOS", text)
+            self.assertNotRegex(text.lower(), "clash|v2ray|系统设置 → 代理设置")
         self.assertNotIn("230713", manifest["desc"])
         self.assertIn("注册码", manifest["changelog"])
         self.assertIn("无公开预览", manifest["changelog"])
         self.assertIn("普通外链", manifest["changelog"])
         self.assertIn("图文卡片", manifest["changelog"])
         self.assertIn("扫码登录", manifest["changelog"])
+        self.assertIn("Telegram Web", manifest["changelog"])
+        self.assertIn("浏览器", manifest["changelog"])
+        for message in ("40 条原帖", "加载更多", "附加链接", "GitHub"):
+            self.assertIn(message, manifest["changelog"])
         for wizard in ("wizard/install", "wizard/config"):
             fields = {item.get("field"): item for step in json.loads(outer[wizard]) for item in step["items"]}
             self.assertEqual(fields["wizard_username"]["type"], "text")

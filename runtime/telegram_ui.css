@@ -28,6 +28,8 @@ fn-telegram-binding *, fn-telegram-source * { box-sizing: border-box; }
 }
 .fn-tg-heading { justify-content: flex-start; flex-wrap: wrap; gap: 8px; margin-bottom: 3px; }
 .fn-tg-heading strong { color: var(--tg-ink); font-size: 16px; }
+.fn-tg-info { flex: 1 1 auto; min-width: 0; }
+.fn-tg-actions { display: flex; flex-wrap: wrap; gap: 8px; flex: 0 0 auto; }
 .fn-tg-badge, .fn-tg-linked {
   padding: 1px 8px;
   border-radius: 12px;
@@ -69,6 +71,59 @@ fn-telegram-binding :is(input,button,a):focus-visible { outline: 2px solid var(-
   box-shadow: 0 16px 60px rgba(0,0,0,.24);
 }
 .fn-tg-dialog::backdrop { background: rgba(11,23,40,.44); }
+.fn-tg-web-dialog { width: min(490px, calc(100vw - 28px)); }
+.fn-tg-scanning { width: min(720px, calc(100vw - 28px), max(430px, calc(100dvh - 154px))); }
+.fn-tg-display {
+  display: grid;
+  place-items: center;
+  position: relative;
+  color: #334960;
+  width: 100%;
+  aspect-ratio: 800 / 780;
+  border-radius: 12px;
+  overflow: hidden;
+  background: #f1f4f9;
+  border: 1px solid var(--tg-rule);
+}
+.fn-tg-display canvas:not([hidden]) {
+  display: block; position: absolute; inset: 0; height: 100%; width: 100%;
+  touch-action: manipulation; cursor: pointer;
+}
+.fn-tg-display:focus-within { outline: 2px solid var(--tg-link); outline-offset: 1px; }
+.fn-tg-pad[hidden] { display: none; }
+.fn-tg-pad:not([hidden]) {
+  display: grid; place-items: center; position: relative; padding: 8px; min-height: 42px;
+  font-size: 16px; color: transparent; caret-color: transparent; border-radius: 9px;
+  border: 1px solid var(--tg-rule); overflow: hidden; cursor: text;
+  background: color-mix(in srgb, var(--tg-accent) 5%, var(--tg-surface));
+}
+.fn-tg-pad:focus { outline: 2px solid var(--tg-link); outline-offset: 1px; }
+.fn-tg-pad::before {
+  content: '按 Ctrl + V 或 ⌘ + V，也可在此右键粘贴';
+  position: absolute; text-align: center; pointer-events: none;
+  color: var(--tg-link); font-size: 14px;
+}
+@media (pointer: coarse) {
+  .fn-tg-pad::before { content: '点此打开屏幕键盘，长按可粘贴'; }
+}
+.fn-tg-pad[data-feedback]::before { content: attr(data-feedback); color: var(--tg-ink); }
+.fn-tg-pad[data-legacy]::before { content: '可直接键入，粘贴需先更新 NAS 配套浏览器'; }
+.fn-tg-step summary { cursor: pointer; color: var(--tg-link); }
+.fn-tg-step[open] summary { margin-bottom: 8px; }
+.fn-tg-step { display: grid; gap: 10px; padding: 16px; border: 1px solid var(--tg-rule); border-radius: 12px; }
+.fn-tg-step strong { color: var(--tg-ink); }
+.fn-tg-code {
+  display: block;
+  padding: 14px 6px;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--tg-accent) 8%, var(--tg-surface));
+  color: var(--tg-link);
+  text-align: center;
+  font: 650 clamp(17px,5.3vw,26px)/1.3 ui-monospace, monospace;
+  letter-spacing: .06em;
+  user-select: all;
+}
+fn-telegram-binding button:disabled { opacity: .55; cursor: not-allowed; }
 .fn-tg-head { margin-bottom: 16px; }
 .fn-tg-head h2 { margin: 0; font-size: 19px; font-weight: 600; color: var(--tg-ink); }
 .fn-tg-head button { font-size: 22px; padding: 0; width: 36px; border: none; }
@@ -103,6 +158,8 @@ fn-telegram-source { margin-bottom: 6px; font-size: 13px; color: var(--tg-link);
 .fn-tg-sponsor :is(strong,small) { display: block; }
 .fn-tg-sponsor :is(p,strong) { color: var(--tg-ink); }
 @media (max-width: 760px) {
+  .fn-tg-actions { width: 100%; }
+  .fn-tg-actions button { flex: 1 1 130px; }
   .fn-tg-panel { flex-wrap: wrap; gap: 10px; margin: 10px 0; padding: 12px; }
   .fn-tg-heading strong { font-size: 15px; }
   .fn-tg-panel p { font-size: 13px; }

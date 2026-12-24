@@ -1,0 +1,35 @@
+# Optional companion. No access to the NAS filesystem or Docker socket.
+services:
+  telegram-web:
+    image: docker.io/linuxserver/chromium@sha256:0f5eaa917f8fbe5cfbf828f7e3951668babf4d9995aa851020d9cbeda31e8bfb
+    restart: unless-stopped
+    # Chromium records the host in its persistent profile's singleton lock.
+    hostname: cloudsaver-web
+    shm_size: "1gb"
+    environment:
+      PUID: "${PUID:-1000}"
+      PGID: "${PGID:-1000}"
+      TZ: Asia/Shanghai
+      CUSTOM_USER: cloudsaver
+      PASSWORD: "${CS_WEB_PASSWORD:?Set CS_WEB_PASSWORD in the local .env file}"
+      SELKIES_ENABLE_CLIPBOARD: "false"
+      SELKIES_FILE_TRANSFERS: "none"
+      RESTART_APP: "true"
+      CHROME_CLI: >-
+        --user-data-dir=/config/cloudsaver-web
+        --no-first-run
+        --no-default-browser-check
+        --hide-crash-restore-bubble
+        --load-extension=/opt/cloudsaver-web${CS_WEB_REV:-}
+        --proxy-bypass-list=cloudsaver.internal
+        ${CS_WEB_PROXY_FLAG:-}
+        https://web.telegram.org/k/
+    extra_hosts:
+      - "cloudsaver.internal:host-gateway"
+    ports:
+      - "${CS_WEB_BIND:-127.0.0.1}:18443:3001"
+    volumes:
+      - tg-browser-profile:/config
+      - ./extension:/opt/cloudsaver-web${CS_WEB_REV:-}:ro
+volumes:
+  tg-browser-profile:

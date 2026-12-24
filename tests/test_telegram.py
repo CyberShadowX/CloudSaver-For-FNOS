@@ -215,6 +215,13 @@ class ReaderTests(unittest.IsolatedAsyncioTestCase):
             await self.r.history(self.c, "news", "", 0)
         self.c.get_messages.assert_not_awaited()
 
+    async def test_latest_api_page_uses_forty_original_messages_and_keeps_cursor(self):
+        self.c.get_messages.return_value = [
+            types.Message(i, types.PeerChannel(51), date=NOW, message="Post") for i in range(100,59,-1)]
+        page = await self.r.history(self.c, "news", "", 101)
+        self.c.get_messages.assert_awaited_once_with(self.peer,limit=41,offset_id=101,search=None,wait_time=0)
+        self.assertEqual((len(page["rows"]), page["next"], page["more"]), (40, "61", True))
+
     async def test_history_page_preserves_buttons_dates_and_thumbnail_handles(self):
         photo = types.Photo(55, 9, b"ref", NOW, [types.PhotoSize("m", 300, 300, 10)], 1)
         rows = [types.Message(i, types.PeerChannel(51), date=NOW, message="标题📌说明",

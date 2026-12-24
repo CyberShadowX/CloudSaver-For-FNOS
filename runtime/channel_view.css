@@ -1,6 +1,6 @@
 /* Match the detailed resource view. The same notice also runs inside a
    table row and the mobile tab, so size the cover by the available space. */
-.fn-channel-notice {
+.fn-channel-notice, .fn-card-links {
   --fn-ink: var(--theme-text-primary, var(--mobile-text-primary, #202733));
   --fn-text: var(--theme-text-regular, var(--mobile-text-primary, #434d59));
   --fn-muted: var(--theme-text-secondary, var(--mobile-text-secondary, #5e6875));
@@ -8,14 +8,32 @@
   --fn-rule: var(--el-border-color-light, var(--mobile-border-light, #dfe5ec));
   --fn-primary: var(--theme-primary, var(--el-color-primary, #2382e9));
   --fn-link: color-mix(in srgb, var(--fn-primary) 72%, var(--fn-ink));
-  padding: 12px 0;
   color: var(--fn-text);
   font-size: 14px;
   line-height: 1.6;
   white-space: normal;
   text-align: start;
 }
-.fn-channel-notice *, .fn-channel-notice { box-sizing: border-box; }
+.fn-channel-notice { padding: 12px 0; }
+.fn-channel-notice *, .fn-channel-notice, .fn-card-links, .fn-card-links * { box-sizing: border-box; }
+.fn-card-links {
+  max-width: 100%;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.fn-card-links[open] { width: 100%; }
+.fn-card-links > summary {
+  width: fit-content;
+  cursor: pointer;
+  color: var(--fn-muted);
+  font-size: 12px;
+  line-height: 1.8;
+}
+.fn-card-links > summary:hover, .fn-card-links[open] > summary { color: var(--fn-link); }
+.fn-card-links :is(summary,a):focus-visible { outline: 2px solid var(--fn-primary); }
+.fn-card-links > .fn-post-links { margin-top: 4px; }
+.resource-card__item > .fn-card-links { padding: 4px 12px; }
+.resource-card__item > .fn-card-links > summary { line-height: 2.4; font-size: 13px; }
 .fn-post-heading {
   display: flex;
   align-items: center;

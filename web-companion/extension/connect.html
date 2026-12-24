@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>连接 NAS 浏览器 · CloudSaver</title>
+  <link rel="stylesheet" href="connect.css">
+  <script src="connect.js" defer></script>
+</head>
+<body>
+<main>
+  <header>
+    <div class="identity"><span class="symbol" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><path d="M7 18H6a4.5 4.5 0 0 1-.4-9A6.5 6.5 0 0 1 18 10a4 4 0 1 1 0 8h-1M12 11v9m-4-4 4 4 4-4"/></svg></span>CloudSaver</div>
+    <span class="label">NAS 专用浏览器</span>
+  </header>
+  <ol aria-label="连接步骤"><li id="one">连接 CloudSaver</li><li id="two">登录 Telegram</li></ol>
+  <section id="pairing">
+    <h1>输入配对码</h1>
+    <p>在 CloudSaver 的「搜索频道」中选择「连接 Telegram Web」，生成 12 位配对码。</p>
+    <form>
+      <label for="code">CloudSaver 配对码</label>
+      <input id="code" autocapitalize="characters" autocomplete="off" spellcheck="false" maxlength="14" placeholder="XXXX XXXX XXXX" required>
+      <p id="error" role="alert"></p>
+      <button type="submit">连接这台 NAS</button>
+    </form>
+    <small>这里只填写 CloudSaver 生成的配对码。请勿输入 Telegram 验证码、密码或 API 参数。</small>
+  </section>
+  <section id="connected" hidden>
+    <h1>已连接 CloudSaver</h1>
+    <p>在官方 Telegram Web 上扫码。打开手机 Telegram，进入「设置 → 设备 → 连接桌面设备」。如果网页已经登录，确认使用的是预期账号即可。</p>
+    <a href="https://web.telegram.org/k/" target="_blank" rel="noopener noreferrer">打开官方 Telegram Web ↗</a>
+    <small>登录后，回到 CloudSaver 刷新「最新资源」。可以断开远程桌面，保留这个浏览器服务运行。</small>
+  </section>
+  <footer>登录信息由 NAS 上的官方 Telegram Web 管理。解除配对请到 CloudSaver「搜索频道」。</footer>
+</main>
+</body>
+</html>

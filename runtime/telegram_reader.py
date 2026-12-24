@@ -17,8 +17,9 @@ import segno
 from telethon import TelegramClient, errors, functions, types, utils
 from telethon.sessions import StringSession
 
-PAGE = 20
-APP_VERSION = "1.1.3"
+PAGE = 40
+SEARCH_PAGE = 20
+APP_VERSION = "1.1.14"
 PRIVATE_LOG = logging.getLogger("CloudSaver.telegram.local")
 PRIVATE_LOG.propagate = False
 PRIVATE_LOG.addHandler(logging.NullHandler())
@@ -120,10 +121,11 @@ class Reader:
             raise Unavailable("not_channel")
         if peer.noforwards:
             raise Unavailable("protected")
-        messages = await client.get_messages(peer, limit=PAGE + 1, offset_id=before,
+        limit = SEARCH_PAGE if keyword else PAGE
+        messages = await client.get_messages(peer, limit=limit + 1, offset_id=before,
                                               search=keyword or None, wait_time=0)
         rows = []
-        for item in messages[:PAGE]:
+        for item in messages[:limit]:
             if (not isinstance(item, types.Message) or item.noforwards or
                     getattr(item.peer_id, "channel_id", None) != peer.id):
                 continue
@@ -132,9 +134,9 @@ class Reader:
                 if item.photo and isinstance(item.media, types.MessageMediaPhoto):
                     row["cover"] = self.remember(channel, "cover", item.photo)
                 rows.append(row)
-        more = len(messages) > PAGE
+        more = len(messages) > limit
         return {"rows": rows, "channel": channel, "handle": self.remember(channel, "channel", peer),
-                "more": more, "next": str(messages[PAGE - 1].id) if more else ""}
+                "more": more, "next": str(messages[limit - 1].id) if more else ""}
 
     async def cover(self, client, key, allowed):
         _, photo = self.resolve(key, "cover", allowed)

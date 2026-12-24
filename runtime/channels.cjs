@@ -7,6 +7,67 @@ const {extractLinks} = require('./channel_links.cjs');
 const account = require('./telegram_bridge.cjs');
 const telegram = /^https:\/\/(?:t\.me|telegram\.me)\/s\/?$/i;
 const username = /^[a-zA-Z0-9_]{1,32}$/;
+const PAGE_SIZE = 40;
+// Some previews return just three long messages at a time. Clip by post
+// count, but stop scheduling extra requests before the UI search expires.
+const MAX_PUBLIC_PAGES = 20;
+const PUBLIC_WINDOW_MS = 45000;
+
+// A public Telegram preview typically contains 20 messages. Count original
+// posts, not recognized links, and keep the cursor before the last included
+// post even when a batch straddles our 40-post boundary.
+async function fillLatest(path, first, read, deadline = Date.now() + PUBLIC_WINDOW_MS) {
+  const match = /^\/?([a-zA-Z0-9_]{1,32})(?:\?([^#]*))?$/.exec(path);
+  if (!match || first.fnAccount || !first.items?.length) return first;
+  const params = new URLSearchParams(match[2]);
+  if ([...params].some(([name, value]) => name !== 'before' && (name !== 'q' || value))) return first;
+  const initial = params.get('before');
+  const valid = id => /^[1-9]\d{0,19}$/.test(id);
+  if (initial && !valid(initial)) return first;
+  const items = new Map(), links = new Map();
+  let page = first, cursor = initial, more = true;
+  // Bound requests for sparse histories. Never turn a later public-page
+  // error into an account fallback, or lose the first page on a timeout.
+  for (let pages = 1; pages <= MAX_PUBLIC_PAGES; pages++) {
+    const previous = items.size;
+    for (const item of page.items) {
+      const id = String(item.messageId);
+      if (!valid(id)) return first;
+      if ((cursor && BigInt(id) >= BigInt(cursor)) || items.has(id)) continue;
+      items.set(id, item);
+      if (page.fnLinks?.has(id)) links.set(id, page.fnLinks.get(id));
+      if (items.size === PAGE_SIZE) break;
+    }
+    if (items.size === previous) {
+      if (!items.size) return first;
+      more = false;
+      break;
+    }
+    const last = String([...items.keys()].at(-1));
+    const next = String(page.nextMessageId || '');
+    const clipped = items.size === PAGE_SIZE && page.items.some(item =>
+      valid(item.messageId) && BigInt(item.messageId) < BigInt(last));
+    cursor = clipped || !valid(next) || BigInt(next) > BigInt(last) ? last : next;
+    more = (clipped || !!page.hasMore) && BigInt(cursor) > 1n;
+    const left = deadline - Date.now();
+    if (!more || items.size >= PAGE_SIZE || pages === MAX_PUBLIC_PAGES || left <= 0) break;
+    // A last request can take the upstream client's full 30 s. Return the
+    // partial page in time, leaving the original transport timeout intact.
+    let timer;
+    try {
+      page = await Promise.race([
+        read(match[1] + '?before=' + cursor),
+        new Promise(resolve => { timer = setTimeout(() => resolve(null), left); }),
+      ]);
+    } catch { break; }
+    finally { clearTimeout(timer); }
+    if (!page?.items?.length || page.fnAccount) {
+      if (page?.fnState === 'empty') more = false;
+      break;
+    }
+  }
+  return {...first, items:[...items.values()], fnLinks:links, hasMore:more, nextMessageId:more ? cursor : ''};
+}
 
 function previewProfile($, id) {
   if (!username.test(id)) return '';
@@ -84,7 +145,7 @@ function install(load) {
       if (html.includes('tgme_page_extra') && !html.includes('data-post=')) {
         context.profile = previewProfile(cheerio.load(html), id);
         context.id = id;
-        if (context.search && context.profile && account.active()) {
+        if (context.search && context.allowAccount && context.profile && account.active()) {
           // A keyword miss or a past-the-end page must never trigger account
           // access on a channel with a working unfiltered public preview.
           if (/[?&](?:q|before)=[^&]/.test(path)) {
@@ -92,7 +153,7 @@ function install(load) {
             try { await requests.run(probe, () => client.get(id)); } catch { return response; }
             if (!probe.profile || probe.id !== id) return response;
           }
-          const privatePage = await account.history(id);
+          const privatePage = await account.history(id, context.profile);
           if (privatePage?.rows) {
             context.privatePage = privatePage;
             context.html = account.markup(id, privatePage.rows);
@@ -127,9 +188,9 @@ function install(load) {
   };
 
   const search = Searcher.prototype.searchInWeb;
-  Searcher.prototype.searchInWeb = async function (...args) {
-    const context = {search: true};
-    const result = await requests.run(context, () => search.apply(this, args));
+  async function readPage(self, args, allowAccount) {
+    const context = {search: true, allowAccount};
+    const result = await requests.run(context, () => search.apply(self, args));
     const privatePage = context.privatePage;
     if (privatePage) {
       const byId = new Map(privatePage.rows.map(row => [row.id, row]));
@@ -142,7 +203,8 @@ function install(load) {
           if (links.has(id)) links.get(id).fnCover = cover;
         }
       }
-      return {...result, fnLinks: links, fnAccount: {handle:privatePage.handle}, fnState:'empty',
+      return {...result, channelLogo: privatePage.avatar || result.channelLogo, fnLinks: links, fnAccount: {handle:privatePage.handle,
+        ...(privatePage.source === 'web' ? {source:'web'} : {})}, fnState:'empty',
         hasMore:privatePage.more, nextMessageId:privatePage.next};
     }
     if (result.items.length) {
@@ -152,6 +214,11 @@ function install(load) {
     }
     return {...result, fnState: context.profile ? 'limited' : context.empty ? 'empty' : 'failed',
       ...(context.accountError ? {fnAccount:{error:context.accountError}} : {})};
+  }
+  Searcher.prototype.searchInWeb = async function (...args) {
+    const deadline = Date.now() + PUBLIC_WINDOW_MS;
+    const first = await readPage(this, args, true);
+    return fillLatest(args[0], first, path => readPage(this, [path, ...args.slice(1)], false), deadline);
   };
 
   const normalize = normalizer.normalizeSearchResult;
@@ -163,4 +230,4 @@ function install(load) {
   };
 }
 
-module.exports = {install, latestGroup, previewProfile};
+module.exports = {install, latestGroup, previewProfile, fillLatest};

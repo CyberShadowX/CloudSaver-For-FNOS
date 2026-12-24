@@ -42,6 +42,14 @@ SOURCES = (
     "runtime/VERSION", "runtime/channels.cjs", "runtime/channel_links.cjs",
     "runtime/channel_assets.py", "runtime/channel_view.mjs", "runtime/channel_view.css",
     "runtime/telegram_gateway.py", "runtime/telegram_account.py", "runtime/telegram_reader.py",
+    "runtime/telegram_web.py", "runtime/telegram_screen.py",
+    "web-companion/compose.yaml", "web-companion/compose.local.yaml",
+    "web-companion/setup_local.py", "web-companion/README.md",
+    "web-companion/extension/manifest.json", "web-companion/extension/worker.js",
+    "web-companion/extension/login.js", "web-companion/extension/nacl-fast.min.js",
+    "web-companion/extension/TWEETNACL-LICENSE.txt",
+    "web-companion/extension/reader.js", "web-companion/extension/connect.html",
+    "web-companion/extension/connect.css", "web-companion/extension/connect.js",
     "runtime/telegram_bridge.cjs", "runtime/telegram_ui.mjs", "runtime/telegram_ui.css",
     "runtime/account.py", "runtime/account.cjs",
     "tools/setup_runtime.py", "tools/fetch_image.py", "tools/extract_runtime.py",
@@ -55,22 +63,28 @@ PASSWORD_PATTERN = r"^[\x21-\x7e]{6,64}$"
 WHEEL_MANIFEST = "vendor/python-wheels.json"
 VENDOR_PREFIX = "vendor/python/"
 LIFECYCLE = '"${TRIM_APPDEST}/runtime/lifecycle.py"'
+PROJECT_URL = "https://github.com/CyberShadowX/CloudSaver-For-FNOS"
+NETWORK_NOTICE = (
+    "搜索资源需要 NAS 能访问 Telegram。国内网络请自备 VPN 或代理（翻墙工具）和可用线路。"
+    f"详见 GitHub {PROJECT_URL}"
+)
 DESCRIPTION = (
-    "CloudSaver 是可自行部署的网盘资源搜索与转存工具：聚合 Telegram 等订阅源，支持关键词搜索、"
-    "分享链接解析，并可转存到 115 网盘、夸克网盘、天翼网盘、123 云盘等。"
-    "不需要注册码：安装时在向导中设置登录用户名和密码，装好打开即可登录；忘记密码可在「应用设置」中重设。"
-    "首次安装联网获取固定版本的官方程序（CloudSaver 0.9.3，约 70 MB，自动选择最快的下载源并逐层校验）；"
-    "运行不依赖 Docker，以应用专用低权限账户运行。"
-    "提供 x86 与 ARM 版本。搜索依赖 Telegram 公开频道，国内网络需在 CloudSaver「系统设置 → 代理设置」填写代理。"
+    f"CloudSaver 网盘搜索与转存。{NETWORK_NOTICE} "
+    "仅给手机或电脑开 VPN，NAS 仍可能连不上。支持链接解析，"
+    "可转存到 115 网盘、夸克网盘、天翼网盘、123 云盘等。"
+    "首次安装联网获取官方程序，无需注册码。"
+    "公开搜索无需 Docker。Telegram Web 登录另需浏览器容器。"
 )
 CHANGELOG = (
-    "最新资源中的外链帖子改用图文卡片，显示原帖配图、发布时间、简介和目标域名。"
-    "普通外链可打开或查看原帖，不参与网盘转存。"
-    "新增可选的 Telegram 扫码登录。默认使用公开网页，仅对已启用且无公开预览的频道尝试用绑定账号读取。"
-    "升级后请重新打开网页并刷新最新资源。沿用原账号和配置，无需注册码。"
+    f"{NETWORK_NOTICE} "
+    "每个频道先读最多 40 条原帖，点「加载更多」查看早期内容。"
+    "同帖网盘与普通外链合为一张图文卡片，外链收在「附加链接」。"
+    "无公开预览的频道可选用 Telegram Web，支持手机号或扫码登录。请同步更新配套浏览器。"
+    "保留原配置，无需注册码。升级后请刷新最新资源。"
 )
 INSTALL_WIZARD = [
     {"stepTitle": "设置登录账号", "items": [
+        {"type": "tips", "helpText": NETWORK_NOTICE},
         {"type": "tips", "helpText":
          "CloudSaver 不需要注册码。请设置打开 CloudSaver 时使用的管理员用户名和密码，"
          "之后可随时在「应用中心 → CloudSaver → 设置」中修改。"},
@@ -86,7 +100,7 @@ INSTALL_WIZARD = [
          "首次安装需要联网获取 CloudSaver 0.9.3 官方程序（约 70 MB）：自动选用最快的下载源（Docker Hub 或国内镜像），"
          "内容按固定摘要逐层校验，通常 1–3 分钟。默认网页端口 8008。安装包不含任何个人频道、账号或网盘配置。"},
         {"type": "tips", "helpText":
-         "搜索依赖 Telegram 公开频道，国内网络请在 CloudSaver「系统设置 → 代理设置」填写可用代理。"},
+         "安装后进入「搜索频道」，点击「网络检测后批量检测」，确认 Telegram/t.me 检测通过。"},
     ]},
 ]
 CONFIG_WIZARD = [
@@ -316,7 +330,7 @@ def stage_package(stage: Path, wheel_cache: Path, platform: str = "x86") -> dict
     manifest = {"appname": APP_ID, "version": VERSION, "display_name": DISPLAY_NAME,
                 "desc": DESCRIPTION, "platform": platform, "source": "thirdparty",
                 "maintainer": "CyberShadowX", "distributor": "CyberShadowX",
-                "maintainer_url": "https://github.com/CyberShadowX/CloudSaver-For-FNOS",
+                "maintainer_url": PROJECT_URL,
                 "os_min_version": OS_MIN_VERSION, "ctl_stop": "true", "desktop_uidir": "ui",
                 "desktop_applaunchname": APP_ID + ".Application", "service_port": SERVICE_PORT,
                 "checkport": "true", "disable_authorization_path": "true", "changelog": CHANGELOG}

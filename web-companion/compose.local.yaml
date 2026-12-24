@@ -1,0 +1,19 @@
+# Same-NAS login. Only the dedicated socket directory is shared with Selkies.
+services:
+  telegram-web:
+    environment:
+      PUID: "${CS_APP_UID:?Run setup_local.py first}"
+      PGID: "${CS_APP_GID:?Run setup_local.py first}"
+      SELKIES_UNIX_SOCKET: /run/cloudsaver-login/desktop.sock
+      SELKIES_UI_SHOW_SIDEBAR: "false"
+      SELKIES_AUDIO_ENABLED: "false"
+      SELKIES_COMMAND_ENABLED: "false"
+      SELKIES_MANUAL_WIDTH: "800"
+      SELKIES_MANUAL_HEIGHT: "780"
+      SELKIES_ENCODER: "jpeg"
+      SELKIES_JPEG_QUALITY: "85-85"
+      SELKIES_FRAMERATE: "20-20"
+      SELKIES_BASIC_AUTH_USER: cloudsaver
+      SELKIES_BASIC_AUTH_VIEWONLY_PASSWORD: "${CS_LOGIN_VIEWER:?Run setup_local.py first}"
+    volumes:
+      - "${CS_LOGIN_DIR:?Run setup_local.py first}/socket:/run/cloudsaver-login"
